@@ -7,7 +7,8 @@
 <p align="center">
   <strong>Run your own algo trading desk for Indian markets and Delta Exchange India.</strong><br>
   Write a strategy in Python, test it on paper with live prices, then trade it on your broker accounts.<br>
-  Everything runs on your own computer or server.
+  Everything runs on your own computer or server.<br>
+  Want to backtest a strategy first? Try it on <a href="https://volrix.ai"><strong>volrix.ai</strong></a>.
 </p>
 
 <p align="center">
