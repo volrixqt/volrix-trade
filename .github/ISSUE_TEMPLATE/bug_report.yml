@@ -1,0 +1,77 @@
+name: Bug report
+description: Report an installation, market data, strategy or execution problem.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove email addresses, account and order IDs, IPs, domains, tokens, setup codes and credentials from text, logs and screenshots. Never attach environment files, databases or broker responses.
+        For an unexpected order, check the broker's order book directly. Reproduce only on Paper if possible. Never place another live order just to reproduce a bug.
+  - type: input
+    id: version
+    attributes:
+      label: Volrix Trade version
+      description: Copy the commit from System if available, or run `git describe --tags --always` in the checkout.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Installation or upgrade
+        - Sign-in, domain or settings
+        - Broker connection
+        - Streaming or history
+        - Strategies or schedules
+        - Orders or positions
+        - Performance
+        - API, MCP or Telegram
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Trading mode
+      options:
+        - Not applicable
+        - Paper
+        - Live
+        - Live + Paper
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Broker, market and time
+      description: If relevant, include the broker name, segment, date and time with time zone. Omit account details.
+      placeholder: "Kite, NSE F&O, YYYY-MM-DD 09:20 IST"
+  - type: textarea
+    id: environment
+    attributes:
+      label: Installation details
+      description: Include the OS, Docker and Compose versions, browser and access mode (localhost, SSH, Caddy or other proxy).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you cannot reproduce it safely, describe what happened beforehand.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Include any relevant error text after removing private information.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed private data from this report and its attachments.
+          required: true

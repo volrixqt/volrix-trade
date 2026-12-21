@@ -1,0 +1,476 @@
+name: volrix-live
+
+services:
+  keys:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    image: volrix-live-keys:2
+    command: [python, -m, core.security.keystore]
+    env_file:
+      - {path: .env, required: false}
+      - {path: service.env, required: false}
+    volumes:
+      - encryption-key:/run/volrix/encryption
+      - service-key:/run/volrix/service
+      - bus-backend:/run/volrix/users/backend
+      - bus-engine:/run/volrix/users/engine
+      - bus-legs:/run/volrix/users/legs
+      - bus-scheduler:/run/volrix/users/scheduler
+      - bus-stream:/run/volrix/users/stream
+      - bus-history:/run/volrix/users/history
+      - bus-strategy:/run/volrix/users/strategy
+      - nats-auth:/run/volrix/nats-auth
+      - redis-auth:/run/volrix/redis-auth
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    restart: unless-stopped
+    env_file:
+      - {path: .env, required: false}
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: backend
+      DATA_DIR: /data
+    volumes:
+      - bus-backend:/run/volrix/bus:ro
+      - encryption-key:/run/volrix/encryption:ro
+      - service-key:/run/volrix/service:ro
+      - app-data:/data
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_started}
+      redis: {condition: service_started}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" >&3 && IFS= read -r -t 3 line <&3 && [[ $$line == *" 200 "* ]]']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+      start_interval: 2s
+
+  frontend:
+    build:
+      context: ./frontend
+      target: runtime
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:8080:3000"
+    depends_on:
+      backend: {condition: service_healthy}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/3000 && printf "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" >&3 && IFS= read -r -t 3 line <&3 && [[ $$line == *" 200 "* ]]']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+      start_interval: 2s
+
+  caddy:
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    profiles: [public]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      frontend: {condition: service_started}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+
+  nats:
+    image: nats:2.15-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    restart: unless-stopped
+    command: [nats-server, -c, /etc/nats/nats.conf, --jetstream, --store_dir, /data, --http_port, "8222", --server_name, volrix]
+    volumes:
+      - nats-data:/data
+      - ./deploy/nats.conf:/etc/nats/nats.conf:ro
+      - nats-auth:/etc/nats/auth:ro
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    group_add: ["10001"]
+    labels:
+      volrix.permissions: "3b8573e3ddf5c791"
+    networks: [default, sandbox]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+      start_interval: 2s
+
+  redis:
+    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    restart: unless-stopped
+    user: "999:1000"
+    command:
+      [
+        redis-server, --save, "300", "1", --stop-writes-on-bgsave-error, "no", --appendonly, "no", --activedefrag, "yes", --dir, /data,
+        --rename-command, FLUSHALL, "", --rename-command, FLUSHDB, "", --rename-command, CONFIG, "", --rename-command, DEBUG, "",
+        --rename-command, KEYS, "", --rename-command, SHUTDOWN, "", --rename-command, MONITOR, "", --rename-command, REPLICAOF, "",
+        --rename-command, SLAVEOF, "", --rename-command, MODULE, "", --rename-command, MIGRATE, "", --rename-command, SYNC, "",
+        --rename-command, PSYNC, "", --rename-command, ACL, "", --aclfile, /etc/redis/auth/users.acl
+      ]
+    volumes:
+      - redis-data:/data
+      - redis-auth:/etc/redis/auth:ro
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    group_add: ["10001"]
+    labels:
+      volrix.permissions: "5622dd7532d0e6fa"
+    networks: [default, sandbox]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+      start_interval: 2s
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    restart: unless-stopped
+    command: [python, -m, scheduler]
+    env_file:
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: scheduler
+      AUTO_LOGIN_CATCH_UP_UNTIL: ${AUTO_LOGIN_CATCH_UP_UNTIL:-}
+    volumes:
+      - bus-scheduler:/run/volrix/bus:ro
+      - service-key:/run/volrix/service:ro
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      backend: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/scheduler-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 120 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  engine:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    restart: unless-stopped
+    command: [python, -m, engine]
+    env_file:
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: engine
+      DATA_DIR: /data
+      ENGINE_RATE_HEADROOM: ${ENGINE_RATE_HEADROOM:-0.85}
+    volumes:
+      - bus-engine:/run/volrix/bus:ro
+      - service-key:/run/volrix/service:ro
+      - type: volume
+        source: app-data
+        target: /data/instruments
+        read_only: true
+        volume: {subpath: instruments}
+      - type: volume
+        source: app-data
+        target: /data/delta
+        read_only: true
+        volume: {subpath: delta}
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      backend: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/engine-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 60 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+  stream:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: greeks
+    stop_grace_period: 30s
+    restart: unless-stopped
+    command: [python, -m, market_data.stream]
+    env_file:
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: stream
+      TICKS_DIR: /ticks
+    volumes:
+      - bus-stream:/run/volrix/bus:ro
+      - service-key:/run/volrix/service:ro
+      - tick-data:/ticks
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      backend: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/stream-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 60 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+  history:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: greeks
+    restart: unless-stopped
+    command: [python, -m, market_data.history]
+    env_file:
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: history
+      DATA_DIR: /data
+      HISTORY_WORKERS: ${HISTORY_WORKERS:-}
+      HISTORY_MEMORY_LIMIT: ${HISTORY_MEMORY_LIMIT:-}
+      HISTORY_THREADS: ${HISTORY_THREADS:-}
+    volumes:
+      - bus-history:/run/volrix/bus:ro
+      - service-key:/run/volrix/service:ro
+      - history-spool:/spool
+      - type: volume
+        source: app-data
+        target: /data/history
+        volume: {subpath: history}
+      - type: volume
+        source: app-data
+        target: /data/instruments
+        read_only: true
+        volume: {subpath: instruments}
+      - type: volume
+        source: app-data
+        target: /data/delta
+        read_only: true
+        volume: {subpath: delta}
+      - type: volume
+        source: app-data
+        target: /data/candles/1m
+        read_only: true
+        volume: {subpath: candles/1m}
+      - type: volume
+        source: app-data
+        target: /data/greeks/1m
+        read_only: true
+        volume: {subpath: greeks/1m}
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      backend: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/history-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 60 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+  legs:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    restart: unless-stopped
+    command: [python, -m, legs]
+    env_file:
+      - {path: service.env, required: false}
+    environment:
+      VOLRIX_BUS_USER: legs
+    volumes:
+      - bus-legs:/run/volrix/bus:ro
+      - service-key:/run/volrix/service:ro
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      nats: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      backend: {condition: service_healthy}
+      engine: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 20s
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/legs-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 60 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+  egress:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: runtime
+    restart: unless-stopped
+    command: [python, -m, core.security.egress]
+    environment:
+      EGRESS_HOSTS: api.volrix.ai
+    networks:
+      default: {}
+      sandbox:
+        ipv4_address: 10.89.71.10
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/443"]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+      start_interval: 2s
+
+  strategy:
+    build:
+      context: .
+      dockerfile: deploy/python.Dockerfile
+      target: strategy
+    restart: unless-stopped
+    command: [python, -m, strategy]
+    environment:
+      VOLRIX_BUS_USER: strategy
+      DATA_DIR: /data
+      STRATEGY_MAX_RSS_MB: ${STRATEGY_MAX_RSS_MB:-1500}
+    volumes:
+      - bus-strategy:/run/volrix/bus:ro
+      - type: volume
+        source: app-data
+        target: /data/instruments
+        read_only: true
+        volume: {subpath: instruments}
+      - type: volume
+        source: app-data
+        target: /data/candles/1m
+        read_only: true
+        volume: {subpath: candles/1m}
+      - type: volume
+        source: app-data
+        target: /data/greeks/1m
+        read_only: true
+        volume: {subpath: greeks/1m}
+      - type: volume
+        source: app-data
+        target: /data/delta
+        read_only: true
+        volume: {subpath: delta}
+    depends_on:
+      keys: {condition: service_completed_successfully}
+      egress: {condition: service_started}
+      nats: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      backend: {condition: service_healthy}
+      legs: {condition: service_healthy}
+    networks: [sandbox]
+    extra_hosts:
+      - "api.volrix.ai:10.89.71.10"
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
+    mem_limit: ${STRATEGY_MEMORY_LIMIT:-16g}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 4096
+    ulimits:
+      core: 0
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, bash, -c, 'mt=$(stat -c %Y /tmp/strategy-heartbeat 2>/dev/null) && (( EPOCHSECONDS - mt <= 60 ))']
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  sandbox:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.71.0/28
+          ip_range: 10.89.71.0/29
+
+volumes:
+  app-data:
+  caddy-data:
+  caddy-config:
+  nats-data:
+  redis-data:
+  tick-data:
+  history-spool:
+  encryption-key:
+  service-key:
+  bus-backend:
+  bus-engine:
+  bus-legs:
+  bus-scheduler:
+  bus-stream:
+  bus-history:
+  bus-strategy:
+  nats-auth:
+  redis-auth:

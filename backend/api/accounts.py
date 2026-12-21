@@ -1,0 +1,113 @@
+from fastapi import APIRouter, Depends, Request, Response, status
+
+from ..database.session import Db
+from ..schemas.accounts import (
+    AccountCreate,
+    AccountOut,
+    AccountUpdate,
+    BrokerOut,
+    LeverageOut,
+    LeverageUpdate,
+    LoginCallback,
+    LoginPaste,
+    LoginUrl,
+    RevealedCredentials,
+)
+from ..schemas.envelope import Envelope
+from ..services.access.auth import current_user, session_owner
+from ..services.accounts import accounts, accounts_credentials, accounts_leverage, accounts_login
+
+router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
+
+
+@router.get("/brokers")
+async def list_brokers() -> list[BrokerOut]:
+    return await accounts.list_brokers()
+
+
+@router.get("/accounts")
+async def list_accounts(request: Request, db: Db) -> list[AccountOut]:
+    return await accounts.list_accounts(request, db)
+
+
+@router.post("/accounts", status_code=status.HTTP_201_CREATED)
+async def create_account(body: AccountCreate, request: Request, db: Db) -> AccountOut:
+    return await accounts.create_account(body, request, db)
+
+
+@router.get("/accounts/{account_id}")
+async def read_account(account_id: int, request: Request, db: Db) -> AccountOut:
+    return await accounts.read_account(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/credentials/reveal", dependencies=[Depends(session_owner)])
+async def reveal_credentials(
+    account_id: int, request: Request, response: Response, db: Db
+) -> RevealedCredentials:
+    return await accounts_credentials.reveal_credentials(account_id, request, response, db)
+
+
+@router.patch("/accounts/{account_id}")
+async def update_account(account_id: int, body: AccountUpdate, request: Request, db: Db) -> AccountOut:
+    return await accounts.update_account(account_id, body, request, db)
+
+
+@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(account_id: int, request: Request, db: Db) -> None:
+    return await accounts.delete_account(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/disable")
+async def disable_account(account_id: int, request: Request, db: Db) -> AccountOut:
+    return await accounts.disable_account(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/enable")
+async def enable_account(account_id: int, request: Request, db: Db) -> AccountOut:
+    return await accounts.enable_account(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/login/manual")
+async def start_manual_login(account_id: int, request: Request, db: Db) -> Envelope[LoginUrl]:
+    return await accounts_login.start_manual_login(account_id, request, db)
+
+
+@router.post("/broker-login/callback")
+async def finish_manual_login(body: LoginCallback, request: Request, db: Db) -> Envelope[AccountOut]:
+    return await accounts_login.finish_manual_login(body, request, db)
+
+
+@router.post("/accounts/{account_id}/login/paste")
+async def finish_pasted_login(
+    account_id: int, body: LoginPaste, request: Request, db: Db
+) -> Envelope[AccountOut]:
+    return await accounts_login.finish_pasted_login(account_id, body, request, db)
+
+
+@router.post("/accounts/{account_id}/login/auto")
+async def auto_login(account_id: int, request: Request, db: Db) -> Envelope[AccountOut]:
+    return await accounts_login.auto_login(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/session/check")
+async def check_session(account_id: int, request: Request, db: Db) -> Envelope[AccountOut]:
+    return await accounts_login.check_session(account_id, request, db)
+
+
+@router.post("/accounts/{account_id}/logout")
+async def logout_broker(
+    account_id: int, request: Request, db: Db, force: bool = False
+) -> Envelope[AccountOut]:
+    return await accounts_login.logout_broker(account_id, request, db, force)
+
+
+@router.get("/accounts/{account_id}/leverage")
+async def read_leverage(account_id: int, request: Request, db: Db) -> Envelope[LeverageOut]:
+    return await accounts_leverage.read_leverage(account_id, request, db)
+
+
+@router.put("/accounts/{account_id}/leverage")
+async def update_leverage(
+    account_id: int, body: LeverageUpdate, request: Request, db: Db
+) -> Envelope[LeverageOut]:
+    return await accounts_leverage.update_leverage(account_id, body, request, db)

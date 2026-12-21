@@ -1,0 +1,42 @@
+{
+	admin off
+	on_demand_tls {
+		ask http://backend:8000/internal/caddy/ask
+	}
+}
+
+(app) {
+	request_body {
+		max_size 10MB
+	}
+	header {
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?X-Frame-Options "DENY"
+		?Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+		-Via
+		-X-Powered-By
+		-X-Nextjs-*
+	}
+	reverse_proxy frontend:3000
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	header ?Strict-Transport-Security "max-age=31536000"
+	import app
+}
+
+http:// {
+	@address expression `{http.request.host}.matches("^[0-9.]+$") || {http.request.host}.contains(":")`
+	handle @address {
+		import app
+	}
+	handle {
+		header -Server
+		redir https://{host}{uri} 308
+	}
+}

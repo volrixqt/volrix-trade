@@ -1,0 +1,566 @@
+import argparse
+import base64
+import contextlib
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import webbrowser
+import zipfile
+import zipimport
+from datetime import datetime, timezone
+from pathlib import Path
+
+PORTABLE = not getattr(sys, "frozen", False) and isinstance(
+    getattr(__spec__, "loader", None), zipimport.zipimporter
+)
+if PORTABLE:
+    with zipfile.ZipFile(sys.argv[0]) as package:
+        VERIFIER_IMAGE = package.read("verifier.image").decode()
+        PUBLIC_KEY = package.read("release.pub").decode()
+
+ROOT = Path.home() / ".volrix-trade"
+URL = "https://github.com/volrixqt/volrix-trade/releases/latest/download/release.json"
+PROJECT = "volrix-trade-managed"
+MAX_SIZE = 512 * 1024
+MODES = {"manual", "download", "automatic"}
+
+
+def version(tag):
+    if not isinstance(tag, str) or not re.fullmatch(
+        r"v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})", tag
+    ):
+        raise ValueError("Invalid release version")
+    return tuple(map(int, tag[1:].split(".")))
+
+
+def verify(blob, public):
+    if len(blob) > MAX_SIZE:
+        raise ValueError("Oversized release")
+    envelope = json.loads(blob)
+    raw = base64.b64decode(envelope["payload"], validate=True)
+    signature = bytes.fromhex(envelope["signature"])
+    if len(signature) != 64:
+        raise ValueError("Invalid release signature length")
+    if PORTABLE:
+        subprocess.run(
+            [
+                "docker", "run", "--rm", "-i", "--read-only", "--network", "none",
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", VERIFIER_IMAGE,
+                "python", "-c",
+                "import sys; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey; "
+                "Ed25519PublicKey.from_public_bytes(bytes.fromhex(sys.argv[1])).verify("
+                "bytes.fromhex(sys.argv[2]), sys.stdin.buffer.read())",
+                public, signature.hex(),
+            ],
+            input=raw,
+            check=True,
+            timeout=1200,
+        )
+    else:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(public)).verify(signature, raw)
+    data = json.loads(raw)
+    version(data["version"])
+    if data["format"] != 1 or data["compose"]["name"] != PROJECT:
+        raise ValueError("A newer Volrix installer is required")
+    for service in data["compose"]["services"].values():
+        if "build" in service or not re.fullmatch(r"[a-z0-9./:_-]+@sha256:[0-9a-f]{64}", service["image"]):
+            raise ValueError("Release contains an unpinned image")
+    return data
+
+
+def public_key():
+    if PORTABLE:
+        return PUBLIC_KEY
+    return Path(__file__).with_name("release.pub").read_text().strip()
+
+
+def latest():
+    with urllib.request.urlopen(URL, timeout=30) as r:
+        blob = r.read(MAX_SIZE + 1)
+    return verify(blob, public_key())
+
+
+def write(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as file:
+        json.dump(data, file)
+        file.flush()
+        os.fsync(file.fileno())
+    temp = Path(file.name)
+    if path.parent.name == "status":
+        temp.chmod(0o644)
+    temp.replace(path)
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def message(name, nonce):
+    path = ROOT / ("received-" + name)
+    try:
+        (ROOT / "inbox" / name).replace(path)
+    except OSError:
+        return None
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or path.is_symlink():
+            return None
+        with path.open("rb") as file:
+            obj = json.loads(file.read(4097))
+        if isinstance(obj, dict) and obj.get("id") == nonce and abs(time.time() - float(obj["at"])) < 60:
+            return obj
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+    return None
+
+
+def docker(*args, timeout=1200, capture=False):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    if getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+        env.pop("DYLD_LIBRARY_PATH", None)
+    return subprocess.run(
+        ["docker", *args],
+        check=True,
+        timeout=timeout,
+        env=env,
+        cwd=ROOT,
+        stdout=subprocess.PIPE if capture else None,
+        text=True,
+    ).stdout
+
+
+def compose(folder, *args, **kwargs):
+    return docker("compose", "-p", PROJECT, "-f", str(folder / "compose.json"), *args, **kwargs)
+
+
+def prepare(data):
+    folder = ROOT / (data["version"] + "-" + secrets.token_hex(5))
+    (folder / "deploy").mkdir(parents=True)
+    for name in ("nats.conf", "Caddyfile"):
+        (folder / "deploy" / name).write_bytes(data["config"][name].encode())
+    config = data["compose"]
+    config["volumes"] = {name: {"name": f"{PROJECT}-{folder.name}-{name}"} for name in config["volumes"]}
+    write(folder / "compose.json", config)
+    write(folder / "release.json", data)
+    compose(folder, "config", "--quiet")
+    compose(folder, "pull")
+    return folder
+
+
+def generation(key):
+    name = read(ROOT / key)
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{10}", name):
+        raise ValueError("Invalid local installation record")
+    return ROOT / name
+
+
+def start(folder):
+    compose(
+        folder, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "360", timeout=450
+    )
+
+
+def assert_stopped(folder):
+    if compose(folder, "ps", "--status", "running", "-q", capture=True).strip():
+        raise RuntimeError("Workspace still running")
+
+
+def storage(previous, target, copy=False):
+    old = read(previous / "compose.json")
+    new = read(target / "compose.json")
+    common = old["volumes"].keys() & new["volumes"].keys()
+    if not {"app-data", "encryption-key", "service-key", "redis-data", "nats-data"} <= common:
+        raise ValueError("A manual data migration is required")
+    args = ["run", "--rm", "--network", "none", "--user", "0", "--read-only"]
+    existing = set(docker("volume", "ls", "-q", capture=True).splitlines())
+    for key in sorted(common):
+        source = old["volumes"][key]["name"]
+        if source not in existing:
+            if key in {"caddy-data", "caddy-config"}:
+                continue
+            raise RuntimeError(f"Missing volume for {key}. Update cancelled.")
+        args.extend(["-v", f"{source}:/old/{key}:ro"])
+        if copy:
+            dest = new["volumes"][key]["name"]
+            docker(
+                "volume",
+                "create",
+                "--label",
+                f"com.docker.compose.project={PROJECT}",
+                "--label",
+                f"com.docker.compose.volume={key}",
+                dest,
+                capture=True,
+            )
+            args.extend(["-v", f"{dest}:/new/{key}"])
+    script = """
+import os, subprocess
+from pathlib import Path
+paths = list(Path('/old').iterdir())
+size = sum(int(subprocess.check_output(['du','-sB1',p]).split()[0]) for p in paths)
+fs = os.statvfs(paths[0])
+if fs.f_bavail * fs.f_frsize < size * 1.15 + 1073741824:
+    raise SystemExit('Insufficient Docker storage for a complete copy')
+if Path('/new').exists():
+    for p in paths:
+        dst = Path('/new') / p.name
+        if any(dst.iterdir()):
+            raise SystemExit('Refusing to overwrite a volume')
+        subprocess.run(['cp','-a',str(p) + '/.',str(dst)],check=True)
+"""
+    docker(*args, old["services"]["backend"]["image"], "python", "-c", script, timeout=7200)
+
+
+def transition(old, new, restore=False):
+    write(ROOT / "transaction", {"from": old.name, "to": new.name})
+    try:
+        compose(old, "stop", "--timeout", "60", timeout=240)
+        assert_stopped(old)
+        if not restore:
+            storage(old, new, copy=True)
+        start(new)
+    except Exception:
+        compose(new, "stop", "--timeout", "60", timeout=240)
+        assert_stopped(new)
+        start(old)
+        (ROOT / "transaction").unlink()
+        raise
+    write(ROOT / "previous", old.name)
+    write(ROOT / "current", new.name)
+    (ROOT / "transaction").unlink()
+
+
+def announce(state, phase, note="", **fields):
+    state.update(fields, phase=phase, message=note, updated=time.time(), id=secrets.token_hex(16))
+    write(ROOT / "status/state.json", state)
+    print(phase, note, flush=True)
+
+
+def approve(state, automatic):
+    announce(state, "verifying", "Checking accounts, strategies and orders…", automatic=automatic)
+    for _ in range(60):
+        time.sleep(1)
+        reply = message("approval", state["id"])
+        if reply:
+            if reply.get("error") == "" and abs(time.time() - reply["at"]) < 5:
+                return True
+            announce(state, "blocked", str(reply.get("error") or "Approval expired.")[:200])
+            return False
+    announce(state, "blocked", "Workspace unavailable. No update was applied.")
+    return False
+
+
+def update(state, current, pending, automatic):
+    if not pending or version(pending.name.split("-")[0]) <= version(current.name.split("-")[0]):
+        return current
+    announce(state, "checking", "Checking release and available Docker storage…")
+    if any((current / name).exists() for name in (".env", "service.env")):
+        raise RuntimeError("Custom environment files require a manual upgrade")
+    confirmed = latest()
+    staged = read(pending / "release.json")
+    if confirmed["version"] != staged["version"] or confirmed["commit"] != staged["commit"]:
+        raise RuntimeError("This release changed. Check for updates again.")
+    confirmed["compose"]["volumes"] = {
+        name: {"name": f"{PROJECT}-{pending.name}-{name}"} for name in confirmed["compose"]["volumes"]
+    }
+    if (
+        confirmed != staged
+        or confirmed["compose"] != read(pending / "compose.json")
+        or any(
+            (pending / "deploy" / name).read_bytes() != text.encode()
+            for name, text in confirmed["config"].items()
+        )
+    ):
+        raise RuntimeError("Release verification failed")
+    storage(current, pending)
+    if automatic:
+        now = datetime.now(timezone.utc)  # noqa: UP017
+        if now.hour != state["hour"] or now.minute >= 15:
+            announce(state, "available", "Waiting for the next maintenance window.")
+            return current
+    if not approve(state, automatic):
+        return current
+    announce(state, "switching", "Keeping the previous volumes and starting the new version…")
+    transition(current, pending)
+    announce(state, "idle", "Updated successfully. Reload the workspace.", latest=None, ready=False, notes="")
+    return pending
+
+
+def poll():
+    current = generation("current")
+    preferences = ROOT / "preferences"
+    prefs = read(preferences) if preferences.exists() else {"mode": "download", "hour": 3}
+    state = dict(prefs, latest=None, ready=False, notes="", checked=None)
+    pending = None
+    due = 0
+    attempted = None
+    announce(state, "idle")
+    while True:
+        try:
+            if (ROOT / "pause").exists():
+                (ROOT / "pause").unlink()
+                announce(state, "paused", "Updater paused. Reopen the installer to resume.")
+                return
+            request = message("request", state["id"]) or {}
+            action = request.get("action")
+            now = datetime.now(timezone.utc)  # noqa: UP017
+            if action == "settings":
+                mode, hour = request["mode"], request["hour"]
+                if mode in MODES and type(hour) is int and 0 <= hour < 24:
+                    write(preferences, {"mode": mode, "hour": hour})
+                    announce(state, "idle", "Update preferences saved.", mode=mode, hour=hour)
+                    if mode != "manual":
+                        due = 0
+            elif action == "install" and pending and request.get("version") == state["latest"]:
+                current = update(state, current, pending, False)
+                if current == pending:
+                    pending = None
+            elif action in ("check", "download") or (state["mode"] != "manual" and time.time() >= due):
+                due = time.time() + 21600
+                announce(state, "checking", "Checking signed releases…")
+                data = latest()
+                tag = data["version"]
+                state["checked"] = int(time.time())
+                if version(tag) > version(current.name.split("-")[0]):
+                    if tag != state["latest"]:
+                        pending = None
+                    state.update(latest=tag, notes=data["notes"], ready=bool(pending))
+                    if pending is None and (state["mode"] != "manual" or action == "download"):
+                        announce(state, "downloading", "Downloading verified images…")
+                        pending = prepare(data)
+                    announce(state, "available", ready=bool(pending))
+                else:
+                    pending = None
+                    announce(state, "idle", "You’re up to date.", latest=None, notes="", ready=False)
+            elif (
+                state["mode"] == "automatic"
+                and pending
+                and now.hour == state["hour"]
+                and now.minute < 15
+                and attempted != now.date()
+                and state["phase"] == "available"
+            ):
+                attempted = now.date()
+                current = update(state, current, pending, True)
+                if pending == current:
+                    pending = None
+            elif time.time() - state["updated"] >= 15:
+                state["updated"] = time.time()
+                write(ROOT / "status/state.json", state)
+        except Exception as error:
+            print(type(error).__name__, str(error), flush=True)
+            if (ROOT / "transaction").exists():
+                announce(
+                    state, "recovering", "Update interrupted. Run the installer with recover on the host."
+                )
+                return
+            pending = None
+            announce(
+                state,
+                "failed",
+                "Could not complete the update check or installation. See ~/.volrix-trade/updater.log and check again.",
+                ready=False,
+            )
+        time.sleep(2)
+
+
+def lock():
+    handle = (ROOT / "manager.lock").open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def install():
+    if (ROOT / "current").exists():
+        current = generation("current")
+        running = compose(current, "ps", "--status", "running", "--services", capture=True).splitlines()
+        if not running:
+            start(current)
+        elif not {"backend", "frontend"} <= set(running):
+            raise RuntimeError("Partial workspace detected. Inspect Docker services before restarting.")
+        return
+    for name in ("volrix-live", "volrix-live-staging", PROJECT):
+        label = f"label=com.docker.compose.project={name}"
+        if (
+            docker("ps", "-aq", "--filter", label, capture=True).strip()
+            or docker("volume", "ls", "-q", "--filter", label, capture=True).strip()
+        ):
+            raise SystemExit("Existing workspace detected. Keep its original Compose directory and keys.")
+    print("Downloading a signed release for this computer…", flush=True)
+    folder = prepare(latest())
+    write(ROOT / "current", folder.name)
+    start(folder)
+
+
+def resume():
+    if not (ROOT / "current").is_file() or (ROOT / "transaction").exists():
+        return False
+    current = generation("current")
+    if (ROOT / "pause").exists():
+        return False
+    for _ in range(60):
+        try:
+            running = compose(
+                current, "ps", "--status", "running", "--services", timeout=10, capture=True
+            ).splitlines()
+            if {"backend", "frontend"} <= set(running):
+                return True
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+            pass
+        time.sleep(5)
+    return False
+
+
+def run():
+    parser = argparse.ArgumentParser(description="Volrix Trade local installer and update manager")
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=["install", "watch", "resume", "recover", "restore", "pause"],
+        default="install",
+    )
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument(
+        "--verify-release", type=Path, metavar="FILE", help="Verify a release offline and exit"
+    )
+    args = parser.parse_args()
+    if args.verify_release:
+        with args.verify_release.open("rb") as file:
+            release = verify(file.read(MAX_SIZE + 1), public_key())
+        print("Verified Volrix Trade", release["version"], release["commit"])
+        return
+    if args.command == "resume":
+        if not resume():
+            print("No running managed workspace found. Open the installer to resume updates.")
+            return
+        args.headless = True
+    if not shutil.which("docker"):
+        raise SystemExit("Install Docker with Compose first. See https://volrix.trade/install/")
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for name, mode in (("inbox", 0o733), ("status", 0o755)):
+        path = ROOT / name
+        path.mkdir(exist_ok=True)
+        path.chmod(mode)
+    handle = lock()
+    if args.command == "pause":
+        if handle is not None:
+            handle.close()
+            return
+        write(ROOT / "pause", True)
+        print("The manager will pause after its current operation. Trading services are unchanged.")
+        return
+    if handle is None:
+        if args.command == "resume":
+            return
+        if args.command == "install":
+            print("The Volrix manager is running. Open http://localhost:8080")
+            if not args.headless:
+                webbrowser.open("http://localhost:8080")
+            return
+        raise SystemExit("Another manager is active. Stop the manager first.")
+    with handle:
+        if docker("info", "--format", "{{.OSType}}", capture=True).strip() != "linux":
+            raise SystemExit("Switch Docker to Linux containers.")
+        compose_version = docker("compose", "version", "--short", capture=True).strip().lstrip("v")
+        engine_version = docker("version", "--format", "{{.Server.Version}}", capture=True).strip()
+        if int(engine_version.split(".")[0]) < 26 or tuple(map(int, compose_version.split(".")[:2])) < (
+            2,
+            24,
+        ):
+            raise SystemExit("Update Docker Engine to 26+ and Compose to 2.24+ before installing.")
+        transaction = ROOT / "transaction"
+        if transaction.exists():
+            if args.command != "recover":
+                raise SystemExit("An update was interrupted. Check broker activity before running recover.")
+            data = read(transaction)
+            original, target = ROOT / data["from"], ROOT / data["to"]
+            if (
+                input("Verify accounts are flat and inactive. Type RECOVER to restart the saved workspace: ")
+                != "RECOVER"
+            ):
+                return
+            compose(target, "stop", "--timeout", "60", timeout=240)
+            assert_stopped(target)
+            start(original)
+            write(ROOT / "current", original.name)
+            transaction.unlink()
+        elif args.command == "recover":
+            raise SystemExit("No interrupted update.")
+        elif args.command == "restore":
+            old, saved = generation("current"), generation("previous")
+            if (
+                input("Revert ALL workspace data to the previous snapshot? Type RESTORE to confirm: ")
+                != "RESTORE"
+            ):
+                return
+            state = {"mode": "manual", "hour": 3}
+            if not approve(state, False):
+                return
+            announce(state, "switching")
+            transition(old, saved, restore=True)
+            write(ROOT / "preferences", {"mode": "manual", "hour": 3})
+        elif args.command == "watch":
+            poll()
+            return
+        elif args.command == "install":
+            install()
+    argv = [sys.executable]
+    if PORTABLE:
+        argv.extend(["-I", str(Path(sys.argv[0]).resolve())])
+    elif not getattr(sys, "frozen", False):
+        argv.append(str(Path(__file__).resolve()))
+    with (ROOT / "updater.log").open("a") as log:
+        subprocess.Popen(
+            [*argv, "watch"],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=os.name != "nt",
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+        )
+    print(
+        "Volrix Trade is ready at http://localhost:8080. Reopen the installer after a reboot to resume updates."
+    )
+    if not args.headless:
+        webbrowser.open("http://localhost:8080")
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except (Exception, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code in (0, None):
+            raise
+        print(f"Volrix Trade could not finish: {type(exc).__name__} {exc}", file=sys.stderr)
+        if os.name == "nt" and sys.stdin.isatty() and "resume" not in sys.argv[1:]:
+            input("Press Enter to exit.")
+        sys.exit(1)

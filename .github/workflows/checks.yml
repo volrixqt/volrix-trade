@@ -1,0 +1,74 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reject tracked files covered by ignore rules
+        run: |
+          git ls-files --cached --ignored --exclude-standard > "$RUNNER_TEMP/ignored-files"
+          if [ -s "$RUNNER_TEMP/ignored-files" ]; then
+            cat "$RUNNER_TEMP/ignored-files"
+            exit 1
+          fi
+      - name: Check distribution license and notices
+        run: |
+          echo "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE" | sha256sum -c -
+          cmp LICENSE frontend/LICENSE
+          python -c 'import tomllib; assert tomllib.load(open("pyproject.toml","rb"))["project"]["license"] == "Apache-2.0"'
+          jq -e '.license == "Apache-2.0"' frontend/package.json
+          jq -e '.packages[""].license == "Apache-2.0"' frontend/package-lock.json
+          for vendor in py_lets_be_rational py_vollib_vectorized; do
+            grep -Fq 'MIT License' "core/greeks/vendor/$vendor/LICENSE"
+          done
+      - name: Validate Compose files and installer scripts
+        run: |
+          docker compose --profile public config --quiet
+          docker compose -f compose.staging.yaml config --quiet
+          for script in scripts/*.sh; do sh -n "$script"; done
+          bash -n deploy/cloud-init.sh
+          grep -Fq "$(sha256sum deploy/cloud-init.sh | cut -d ' ' -f1)  volrix-init.sh" deploy/lightsail.yaml
+          jq -e --rawfile boot deploy/cloud-init.sh '.variables | any(. == $boot)' deploy/azuredeploy.json
+      - name: Build Python services and run Ruff
+        run: |
+          docker build --target checks -f deploy/python.Dockerfile -t volrix-trade-checks .
+          docker run --rm --network none -e RUFF_CACHE_DIR=/tmp/ruff volrix-trade-checks
+
+      - name: Run network-isolated regression tests
+        run: |
+          docker run --rm --network none -e DATA_DIR=/tmp/workspace -e NUMBA_CACHE_DIR=/tmp/numba \
+            volrix-trade-checks python -m pytest -q -p no:cacheprovider
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --strict-peer-deps
+      - run: npm run lint -- --max-warnings=0
+      - run: npm run build

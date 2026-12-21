@@ -1,0 +1,223 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "9857549052810105844"
+    }
+  },
+  "parameters": {
+    "sshPublicKey": {
+      "type": "string",
+      "metadata": {
+        "description": "Public half of your SSH key, for example the contents of id_rsa.pub. Never enter a private key."
+      }
+    },
+    "adminIPv4": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 15,
+      "metadata": {
+        "description": "Your current public IPv4 address, without a prefix length. Only this address can connect over SSH."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "centralindia",
+      "metadata": {
+        "description": "Azure region for all resources. Choose a region with Basv2 availability."
+      }
+    },
+    "vmSize": {
+      "type": "string",
+      "defaultValue": "Standard_B2as_v2",
+      "allowedValues": [
+        "Standard_B2as_v2",
+        "Standard_B4as_v2"
+      ],
+      "metadata": {
+        "description": "Start with 8 GiB for a small workspace or choose 16 GiB for more strategies and feeds."
+      }
+    },
+    "user": {
+      "type": "string",
+      "defaultValue": "volrix",
+      "minLength": 1,
+      "maxLength": 32,
+      "metadata": {
+        "description": "Linux administrator username for SSH."
+      }
+    }
+  },
+  "variables": {
+    "$fxv#0": "#!/bin/bash\n# <UDF name=\"VOLRIXDOMAIN\" label=\"Volrix hostname or private for SSH\" default=\"private\" />\nset -euo pipefail\n\ndomain=${1:-${VOLRIXDOMAIN:-private}}\nmemory=${2:-4g}\ntest ! -e /opt/volrix-trade\ninstall -m 600 /dev/null /root/volrix-install.log\nexec >>/root/volrix-install.log 2>&1\nexport DEBIAN_FRONTEND=noninteractive\napt-get -o Acquire::Retries=5 update\napt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=120 install -y ca-certificates curl git openssl\ninstall -m 0755 -d /etc/apt/keyrings\ncurl -fsSL --retry 5 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc\nchmod a+r /etc/apt/keyrings/docker.asc\necho 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable' > /etc/apt/sources.list.d/docker.list\napt-get -o Acquire::Retries=5 update\napt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=120 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin\nsystemctl enable --now docker\n\ntag=v0.1.0\ngit clone --depth 1 --branch \"$tag\" https://github.com/volrixqt/volrix-trade.git /opt/volrix-trade\ncd /opt/volrix-trade\ntest \"$(git rev-parse HEAD)\" = \"$(git rev-parse \"refs/tags/$tag^{commit}\")\"\n./scripts/init-env.sh --production\nprintf '\\nSTRATEGY_MEMORY_LIMIT=%s\\n' \"$memory\" >> .env\nif [ \"$domain\" = private ]; then\n  VOLRIX_ACCESS=local ./scripts/install.sh\nelse\n  VOLRIX_DOMAIN=\"$domain\" ./scripts/install.sh\n  grep -qx COMPOSE_PROFILES=public .env\nfi\ncurl -fsS --retry 40 --retry-connrefused --retry-delay 3 --max-time 10 http://127.0.0.1:8080/api/health\n",
+    "name": "[format('volrix-{0}', uniqueString(resourceGroup().id))]",
+    "strategyLimit": "[if(equals(parameters('vmSize'), 'Standard_B2as_v2'), '4g', '8g')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-ip', variables('name'))]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard"
+      },
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "publicIPAddressVersion": "IPv4",
+        "dnsSettings": {
+          "domainNameLabel": "[variables('name')]",
+          "domainNameLabelScope": "ResourceGroupReuse"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkSecurityGroups",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-firewall', variables('name'))]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "copy": [
+          {
+            "name": "securityRules",
+            "count": "[length(createArray(createObject('name', 'HTTPS', 'port', '443', 'source', 'Internet', 'priority', 100), createObject('name', 'SSH', 'port', '22', 'source', format('{0}/32', parameters('adminIPv4')), 'priority', 110)))]",
+            "input": {
+              "name": "[createArray(createObject('name', 'HTTPS', 'port', '443', 'source', 'Internet', 'priority', 100), createObject('name', 'SSH', 'port', '22', 'source', format('{0}/32', parameters('adminIPv4')), 'priority', 110))[copyIndex('securityRules')].name]",
+              "properties": {
+                "priority": "[createArray(createObject('name', 'HTTPS', 'port', '443', 'source', 'Internet', 'priority', 100), createObject('name', 'SSH', 'port', '22', 'source', format('{0}/32', parameters('adminIPv4')), 'priority', 110))[copyIndex('securityRules')].priority]",
+                "access": "Allow",
+                "direction": "Inbound",
+                "protocol": "Tcp",
+                "sourcePortRange": "*",
+                "sourceAddressPrefix": "[createArray(createObject('name', 'HTTPS', 'port', '443', 'source', 'Internet', 'priority', 100), createObject('name', 'SSH', 'port', '22', 'source', format('{0}/32', parameters('adminIPv4')), 'priority', 110))[copyIndex('securityRules')].source]",
+                "destinationPortRange": "[createArray(createObject('name', 'HTTPS', 'port', '443', 'source', 'Internet', 'priority', 100), createObject('name', 'SSH', 'port', '22', 'source', format('{0}/32', parameters('adminIPv4')), 'priority', 110))[copyIndex('securityRules')].port]",
+                "destinationAddressPrefix": "*"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-network', variables('name'))]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.42.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "workspace",
+            "properties": {
+              "addressPrefix": "10.42.0.0/24"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}-nic', variables('name'))]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "networkSecurityGroup": {
+          "id": "[resourceId('Microsoft.Network/networkSecurityGroups', format('{0}-firewall', variables('name')))]"
+        },
+        "ipConfigurations": [
+          {
+            "name": "primary",
+            "properties": {
+              "privateIPAllocationMethod": "Dynamic",
+              "subnet": {
+                "id": "[reference(resourceId('Microsoft.Network/virtualNetworks', format('{0}-network', variables('name'))), '2024-05-01').subnets[0].id]"
+              },
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name')))]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkSecurityGroups', format('{0}-firewall', variables('name')))]",
+        "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name')))]",
+        "[resourceId('Microsoft.Network/virtualNetworks', format('{0}-network', variables('name')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-07-01",
+      "name": "[variables('name')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
+        "storageProfile": {
+          "imageReference": {
+            "publisher": "Canonical",
+            "offer": "ubuntu-24_04-lts",
+            "sku": "server",
+            "version": "latest"
+          },
+          "osDisk": {
+            "createOption": "FromImage",
+            "diskSizeGB": 128,
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            }
+          }
+        },
+        "osProfile": {
+          "computerName": "[variables('name')]",
+          "adminUsername": "[parameters('user')]",
+          "customData": "[base64(replace(variables('$fxv#0'), '#!/bin/bash', format('#!/bin/bash\nset -- {0} {1}', reference(resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name'))), '2024-05-01').dnsSettings.fqdn, variables('strategyLimit'))))]",
+          "linuxConfiguration": {
+            "disablePasswordAuthentication": true,
+            "ssh": {
+              "publicKeys": [
+                {
+                  "path": "[format('/home/{0}/.ssh/authorized_keys', parameters('user'))]",
+                  "keyData": "[parameters('sshPublicKey')]"
+                }
+              ]
+            }
+          }
+        },
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[resourceId('Microsoft.Network/networkInterfaces', format('{0}-nic', variables('name')))]"
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name')))]",
+        "[resourceId('Microsoft.Network/networkInterfaces', format('{0}-nic', variables('name')))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "workspaceUrl": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name'))), '2024-05-01').dnsSettings.fqdn)]"
+    },
+    "staticIPv4": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name'))), '2024-05-01').ipAddress]"
+    },
+    "sshCommand": {
+      "type": "string",
+      "value": "[format('ssh {0}@{1}', parameters('user'), reference(resourceId('Microsoft.Network/publicIPAddresses', format('{0}-ip', variables('name'))), '2024-05-01').dnsSettings.fqdn)]"
+    }
+  }
+}

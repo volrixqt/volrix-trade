@@ -1,0 +1,192 @@
+name: Stable release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    permissions:
+      contents: read
+      actions: read
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.repository.private == true) ||
+      (github.event_name == 'push' && github.repository == 'volrixqt/volrix-trade' && github.event.repository.private == false)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python -m compileall -q release
+      - name: Validate stable tag and public verification key
+        if: github.event_name == 'push'
+        env:
+          PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          [[ "$TAG_PROTECTED" == true ]]
+          gh api "repos/$GITHUB_REPOSITORY/environments/stable" | jq -e '
+            .deployment_branch_policy.custom_branch_policies == true and
+            any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)
+          ' >/dev/null
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$(git rev-parse HEAD)" ]]
+          [[ "$GITHUB_REF_NAME" == "v$(jq -r .version frontend/package.json)" ]]
+          python -c 'import os, tomllib; assert os.environ["GITHUB_REF_NAME"] == "v" + tomllib.load(open("pyproject.toml","rb"))["project"]["version"]'
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+  checks:
+    needs: validate
+    uses: ./.github/workflows/checks.yml
+  images:
+    if: github.event_name == 'push'
+    needs: checks
+    environment: stable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [runtime, greeks, strategy, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Build and publish multi-platform images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          context=.
+          file=deploy/python.Dockerfile
+          stage="$TARGET"
+          if [[ "$TARGET" == frontend ]]; then
+            context=frontend
+            file=frontend/Dockerfile
+            stage=runtime
+          fi
+          image="ghcr.io/$GITHUB_REPOSITORY-$TARGET"
+          docker buildx build --platform linux/amd64,linux/arm64 --target "$stage" --file "$file" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "$image:$GITHUB_REF_NAME" --metadata-file "$RUNNER_TEMP/metadata.json" --push "$context"
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
+          printf '%s@%s' "$image" "$digest" > "$TARGET.image"
+          docker logout ghcr.io
+          set -o pipefail
+          docker buildx imagetools inspect "$image@$digest" --raw | jq -e '[.manifests[].platform.architecture] | contains(["amd64","arm64"])'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: image-${{ matrix.target }}
+          path: '*.image'
+          if-no-files-found: error
+  installers:
+    needs: checks
+    strategy:
+      matrix:
+        include:
+          - {runner: windows-2025, name: windows-x64}
+          - {runner: macos-15, name: macos-arm64}
+          - {runner: macos-15-intel, name: macos-x64}
+          - {runner: ubuntu-22.04, name: linux-x64}
+          - {runner: ubuntu-22.04-arm, name: linux-arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Package the local manager
+        shell: bash
+        env:
+          PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          python -m pip install pyinstaller==6.22.3 cryptography==50.0.2
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python -m pip install pyyaml==6.0.5
+            python - <<'PYTHON'
+          from pathlib import Path
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from release.package import build, portable, sign
+          key = Ed25519PrivateKey.generate()
+          Path("release.pub").write_text(key.public_key().public_bytes_raw().hex())
+          images = {name: "local/" + name + "@sha256:" + "0" * 64 for name in ("runtime", "strategy", "greeks", "frontend")}
+          Path("rehearsal.json").write_text(sign(build("v0.1.0", "0" * 40, images, "Private rehearsal"), key))
+          portable(Path("volrix-manager.pyz"), Path("release.pub").read_text(), images["runtime"])
+          PYTHON
+          python -I volrix-manager.pyz --help
+          python -I volrix-manager.pyz resume
+          else
+            printf %s "$PUBLIC_KEY" > release.pub
+          fi
+          python -m PyInstaller --onefile --name "volrix-$PLATFORM" --add-data "release.pub:." --add-data "LICENSE:." release/launcher.py
+          dist/volrix-* --help
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            dist/volrix-* --verify-release rehearsal.json
+          fi
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: installer-${{ matrix.name }}
+          path: dist/volrix-*
+          if-no-files-found: error
+  publish:
+    if: github.ref_protected && github.event_name == 'push' && github.repository == 'volrixqt/volrix-trade' && github.event.repository.private == false
+    needs: [images, installers]
+    environment: stable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install cryptography==50.0.2 pyyaml==6.0.5
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body > notes.txt
+      - name: Sign pinned deployment and installer checksums
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+        run: RELEASE_NOTES="$(cat notes.txt)" python release/package.py
+      - name: Verify the portable manager against the signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python -I artifacts/volrix-manager.pyz --verify-release artifacts/release.json
+          docker logout ghcr.io
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$(git ls-remote origin refs/heads/main | cut -f1)" ]]
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Volrix Trade $GITHUB_REF_NAME" \
+            --notes-file notes.txt LICENSE artifacts/volrix-* artifacts/release.json
+          gh release edit "$GITHUB_REF_NAME" --draft=false

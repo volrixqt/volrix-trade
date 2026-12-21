@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement or a new broker integration.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the workflow without sharing credentials, account details, private strategy code or trading records.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem, who it affects and any workaround you use today.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should change?
+      description: Give a concrete example of how you would use the feature and what you would expect to see.
+    validations:
+      required: true
+  - type: input
+    id: broker
+    attributes:
+      label: Broker or market
+      description: For a new broker, include a link to its public API documentation.
+  - type: textarea
+    id: execution
+    attributes:
+      label: Effect on live trading
+      description: If this changes orders, sizing or exits, how should it behave on Paper, on live accounts and when a broker fails to respond?

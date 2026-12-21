@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Volrix Trade on Ubuntu 24.04 with a static IPv4 address and an 8 GB Lightsail instance.
+Parameters:
+  AdminIPv4:
+    Type: String
+    Description: Your public IPv4 address for SSH, without /32.
+    AllowedPattern: '((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+  KeyPairName:
+    Type: String
+    Description: Name of an existing Lightsail SSH key pair in this region. Leave blank to use the regional default.
+    Default: ''
+  Domain:
+    Type: String
+    Description: Leave private for SSH only, or enter your hostname for public HTTPS.
+    Default: private
+    MaxLength: 253
+    AllowedPattern: 'private|([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
+Conditions:
+  UseCustomKey: !Not [!Equals [!Ref KeyPairName, '']]
+  PublicHTTPS: !Not [!Equals [!Ref Domain, private]]
+Resources:
+  Server:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: !Sub '${AWS::StackName}-vm'
+      AvailabilityZone: !Sub '${AWS::Region}a'
+      BlueprintId: ubuntu_24_04
+      BundleId: large_3_0
+      KeyPairName: !If [UseCustomKey, !Ref KeyPairName, !Ref 'AWS::NoValue']
+      Networking:
+        Ports:
+          - Protocol: tcp
+            FromPort: 22
+            ToPort: 22
+            Cidrs:
+              - !Sub '${AdminIPv4}/32'
+          - !If
+            - PublicHTTPS
+            - Protocol: tcp
+              FromPort: 443
+              ToPort: 443
+              Cidrs: [0.0.0.0/0]
+            - !Ref 'AWS::NoValue'
+      UserData: !Sub |
+        #!/bin/bash
+        set -euo pipefail
+        cd /root
+        if ! command -v curl >/dev/null; then
+          apt-get -o Acquire::Retries=5 update
+          apt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=120 install -y ca-certificates curl
+        fi
+        curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/volrixqt/volrix-trade/v0.1.0/deploy/cloud-init.sh -o volrix-init.sh
+        echo 'df2a212dab528d7015e3cd911c6251c96ca442459ebbc60ce70c67848495ee5e  volrix-init.sh' | sha256sum -c -
+        bash volrix-init.sh '${Domain}'
+  Address:
+    Type: AWS::Lightsail::StaticIp
+    Properties:
+      StaticIpName: !Sub '${AWS::StackName}-ip'
+      AttachedTo: !Ref Server
+Outputs:
+  PublicIPv4:
+    Value: !GetAtt Address.IpAddress
+  SshCommand:
+    Value: !Sub 'ssh -L 8080:127.0.0.1:8080 ubuntu@${Address.IpAddress}'
+  WorkspaceUrl:
+    Value: !If [PublicHTTPS, !Sub 'https://${Domain}', 'http://localhost:8080']

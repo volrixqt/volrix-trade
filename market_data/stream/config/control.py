@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+HEARTBEAT = Path("/tmp/stream-heartbeat")
+STATUS_EVERY = 2.0
+TICK_FILES_EVERY = 60.0
+PLAN_REFRESH = 600.0
+PLAN_RETRY = 5.0
+RETRY_START = 60.0
+PLAN_TIMEOUT = 90.0
+STOP_GRACE = 25.0
+DRAIN_SECONDS = 15.0
+REFRESH_DELAY = 60.0
+DELTA_SOURCES = ("delta",)
+RECENTRE_EVERY = 120.0
+SWITCH_INTERVAL = 0.001
+LAG_EVERY = 0.01
+LAG_SAMPLES = 6000
+APPLY_DELAY = 2.0
+APPLY_LIMIT = 10.0
+BACKFILL_KEYS = 2000
+LEAD = timedelta(minutes=3)
+HORIZON_DAYS = 10

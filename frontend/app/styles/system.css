@@ -1,0 +1,358 @@
+.sys {
+  gap: 1.35rem;
+}
+
+.sys-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+}
+
+.sys-tag {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+}
+
+.sys-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-facts > span + span::before {
+  content: "·";
+  margin: 0 0.5rem;
+  color: var(--line-strong);
+}
+
+.sys-facts [data-tone="ok"] {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.sys-facts [data-tone="warn"] {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.sys-hint {
+  margin-top: -0.4rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.sys-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.sys-meter {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.sys-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sys-meter-value {
+  font-size: 0.95rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sys-bar {
+  display: flex;
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sys-bar-part {
+  height: 100%;
+  transition: width 0.4s ease;
+}
+
+.sys-bar-part[data-tone="ours"] {
+  background: var(--teal);
+}
+
+.sys-bar-part[data-tone="other"] {
+  background: var(--line-strong);
+}
+
+.sys-meter-lines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-meter-lines span:first-child {
+  color: var(--teal-strong);
+  font-weight: 600;
+}
+
+.sys-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow-x: auto;
+}
+
+.sys-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-table th,
+.sys-table td {
+  padding: 0.42rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.sys-table thead th {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sys-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.sys-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sys-name {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.sys-name-label {
+  font-weight: 620;
+}
+
+.sys-role {
+  margin-left: 0.5rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.sys-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--success);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.sys-pill .db-dot {
+  background: currentColor;
+}
+
+.sys-pill[data-state="starting"] {
+  color: var(--warning);
+}
+
+.sys-pill[data-state="down"] {
+  color: var(--danger);
+}
+
+.sys-table tr[data-state="down"] .num {
+  color: var(--muted);
+}
+
+.sys-detail {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.sys-split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.sys-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.sys-kv {
+  display: grid;
+  grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.38rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+
+.sys-kv dt {
+  color: var(--muted);
+}
+
+.sys-kv dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-kv-value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sys-kv-detail {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.sys-streams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sys-streams li {
+  display: inline-flex;
+  gap: 0.45rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.74rem;
+}
+
+@media (max-width: 1100px) {
+  .sys-role {
+    display: block;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .sys-meters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sys-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .sys-table thead {
+    display: none;
+  }
+
+  .sys-table,
+  .sys-table tbody {
+    display: block;
+  }
+
+  .sys-table tr {
+    display: grid;
+    grid-template-columns: repeat(4, auto) minmax(0, 1fr);
+    gap: 0.2rem 0.9rem;
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sys-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .sys-table th,
+  .sys-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .sys-table .sys-name {
+    grid-column: 1 / 5;
+    white-space: normal;
+  }
+
+  .sys-role {
+    display: inline;
+    margin-left: 0.4rem;
+  }
+
+  .sys-table .sys-state {
+    grid-column: 5;
+    justify-self: end;
+  }
+
+  .sys-table .num {
+    text-align: left;
+    font-size: 0.8rem;
+  }
+
+  .sys-table .num::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+  }
+
+  .sys-table .sys-detail {
+    grid-column: 1 / -1;
+  }
+
+  .sys-table .sys-detail:empty {
+    display: none;
+  }
+
+  .sys-kv {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .sys-meter {
+    padding: 0.7rem 0.85rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sys-bar-part {
+    transition: none;
+  }
+}

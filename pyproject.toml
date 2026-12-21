@@ -1,0 +1,70 @@
+[project]
+name = "volrix-trade"
+version = "0.1.0"
+description = "Self-hosted, single-user algorithmic trading app for Indian markets"
+requires-python = ">=3.13"
+license = "Apache-2.0"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "aiosqlite>=0.20",
+  "alembic>=1.14",
+  "argon2-cffi>=23.1",
+  "email-validator>=2.2",
+  "httpx[socks]>=0.28",
+  "cryptography>=44",
+  "pyotp>=2.9",
+  "duckdb>=1.4",
+  "nats-py>=2.9",
+  "curl-cffi>=0.13",
+  "redis>=6.0",
+  "websockets>=15.0",
+  "zstandard>=0.23",
+  "psutil>=7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+  "ruff>=0.8",
+]
+greeks = [
+  "numpy>=2.1",
+  "numba==0.64.0",
+  "llvmlite==0.46.0",
+  "scipy>=1.15",
+]
+strategy = [
+  "numpy>=2.1",
+  "numba==0.64.0",
+  "llvmlite==0.46.0",
+  "scipy>=1.15",
+  "polars==1.44.2",
+  "pandas==2.3.3",
+  "pyarrow>=18",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 110
+extend-exclude = ["core/greeks/vendor"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/nats/orders.py" = ["ASYNC110"]
+"engine/orders/ratelimit.py" = ["ASYNC109"]
+"engine/nats/consumer.py" = ["ASYNC240"]
+"engine/nats/publisher.py" = ["ASYNC110"]
+"market_data/history/control/service.py" = ["ASYNC240"]
+"market_data/stream/control/service.py" = ["ASYNC240"]
+"market_data/stream/queues/stages.py" = ["ASYNC110"]
+"scheduler/loop/run.py" = ["ASYNC240"]
+"strategy/sdk/base/strategy.py" = ["F401"]

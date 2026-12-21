@@ -1,0 +1,299 @@
+.rc {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.rc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.rc-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.rc-head .bp-muted {
+  font-size: 0.8rem;
+}
+
+.rc-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.rc-scroll {
+  margin: 0;
+  border-top: 0;
+}
+
+.rc-table td {
+  vertical-align: top;
+}
+
+.rc-table th:last-child,
+.rc-table td:last-child {
+  padding-right: 0.85rem;
+}
+
+.rc-account td {
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+  background: var(--surface-sunk);
+}
+
+.rc-account:not(:first-child) td {
+  border-top: 1px solid var(--line-strong);
+}
+
+.rc-account[data-problems] td {
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.rc-account-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+
+.rc-account-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 9.5rem;
+}
+
+.rc-account-name strong {
+  font-size: 0.85rem;
+  font-weight: 640;
+}
+
+.rc-account-name .broker-mark {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0.08rem;
+  border-radius: 5px;
+}
+
+.rc-facts {
+  display: inline-flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.rc-error {
+  color: var(--warning);
+  white-space: normal;
+}
+
+.rc-account-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.rc-retry {
+  gap: 0.3rem;
+}
+
+.rc-line td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+.rc-line[data-closed] td {
+  color: var(--ink-soft);
+}
+
+.rc-line[data-closed] .bp-inst {
+  font-weight: 500;
+}
+
+.rc-line[data-status="qty"] td,
+.rc-line[data-status="not_ours"] td,
+.rc-line[data-status="missing"] td {
+  background: var(--danger-tint);
+}
+
+.rc-line[data-status="avg"] td,
+.rc-line[data-status="order"] td,
+.rc-line[data-status="pnl"] td,
+.rc-line[data-status="unit"] td {
+  background: var(--warning-tint);
+}
+
+.rc-toggle {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rc-toggle:focus-visible {
+  border-radius: 4px;
+  box-shadow: var(--focus);
+  outline: none;
+}
+
+.rc-chevron {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 160ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.rc-toggle[aria-expanded="true"] .rc-chevron {
+  transform: none;
+}
+
+.rc-broker,
+.rc-ours {
+  display: block;
+}
+
+.rc-ours {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.rc-ours[data-differs] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.rc-detail td {
+  padding: 0.5rem 0.85rem 0.75rem 2.1rem;
+  background: var(--surface-sunk);
+  white-space: normal;
+}
+
+.rc-notes {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  list-style: none;
+}
+
+.rc-notes li::before {
+  margin-right: 0.4rem;
+  color: var(--muted);
+  content: "–";
+}
+
+.rc-empty {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.rc-orders {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.rc-orders th {
+  padding: 0 0.6rem 0.3rem 0;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.045em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.rc-orders td {
+  padding: 0.35rem 0.6rem 0.35rem 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  vertical-align: top;
+}
+
+.rc-orders td:first-child {
+  padding-left: 0;
+}
+
+.rc-orders tr[data-kind="missing"] td,
+.rc-orders tr[data-kind="not_ours"] td {
+  color: var(--danger);
+}
+
+.rc-order {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.rc-order b {
+  font-weight: 650;
+}
+
+.rc-order b[data-side="BUY"] {
+  color: var(--success);
+}
+
+.rc-order b[data-side="SELL"] {
+  color: var(--danger);
+}
+
+.rc-ids {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.rc-problems {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--warning);
+  font-size: 0.72rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-chevron {
+    transition: none;
+  }
+}
+
+.rc-table tr.rc-account:has(.rc-fold) {
+  cursor: pointer;
+}
+
+.rc-fold {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.rc-fold .rc-chevron {
+  margin-top: 0;
+}
+
+.rc-fold-space {
+  display: inline-block;
+  flex: none;
+  width: 1.4rem;
+}

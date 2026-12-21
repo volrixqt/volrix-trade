@@ -1,0 +1,180 @@
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from brokers import BROKERS
+from core.scheduling.autologin import format_time, parse_login_time
+
+from .static_ips import StaticIpBrief
+
+
+class SessionOut(BaseModel):
+    status: Literal["active", "expired", "logged_out"]
+    expires_at: datetime | None
+    last_login_at: datetime | None
+
+
+class ScheduledLoginOut(BaseModel):
+    next_run: datetime | None
+    last_date: date | None
+    last_at: datetime | None
+    last_status: str | None
+    last_message: str | None
+
+
+class AccountOut(BaseModel):
+    id: int
+    broker: str
+    broker_name: str
+    label: str
+    static_ip_id: int | None
+    static_ip: StaticIpBrief | None
+    server_ip: str | None
+    auto_login_enabled: bool
+    auto_login_time: str
+    scheduled_login: ScheduledLoginOut
+    credentials_set: dict[str, bool]
+    credentials_error: str | None
+    client_id: str | None
+    user_name: str | None
+    session: SessionOut
+    last_error: str | None
+    disabled: bool
+    leverage: dict[str, str]
+    redirect_url: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class BrokerFieldOut(BaseModel):
+    key: str
+    label: str
+    group: str
+    secret: bool
+    help: str
+    placeholder: str
+
+
+class BrokerStreamOut(BaseModel):
+    connections: int
+    per_connection: int
+    total: int
+    unit: str
+    verified: bool
+    recommended: bool
+    caution: str
+    oi: str
+    mcx: bool
+
+
+class BrokerOut(BaseModel):
+    id: str
+    name: str
+    fields: list[BrokerFieldOut]
+    console_url: str
+    console_help: str
+    redirect_help: str
+    redirect_url: str
+    redirect_login: bool
+    test_orders: bool
+    auto_login_help: str
+    default_test_symbol: str
+    simulated: bool
+    stream: BrokerStreamOut | None = None
+
+
+def _clean_label(value: str) -> str:
+    label = " ".join(value.split())
+    if not label:
+        raise ValueError("Enter a name for this account.")
+    if len(label) > 80:
+        raise ValueError("Use at most 80 characters.")
+    return label
+
+
+def _clean_login_time(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return format_time(parse_login_time(value))
+
+
+class AccountCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    broker: str
+    label: str
+    static_ip_id: int | None = None
+    auto_login_enabled: bool = False
+    auto_login_time: str | None = None
+    credentials: dict[str, str] = {}
+
+    @field_validator("broker")
+    @classmethod
+    def check_broker(cls, value: str) -> str:
+        if value not in BROKERS:
+            raise ValueError("Choose one of the supported brokers.")
+        return value
+
+    clean_label = field_validator("label")(_clean_label)
+    clean_login_time = field_validator("auto_login_time")(_clean_login_time)
+
+
+class AccountUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = None
+    static_ip_id: int | None = None
+    auto_login_enabled: bool | None = None
+    auto_login_time: str | None = None
+    credentials: dict[str, str] = {}
+    force: bool = False
+
+    @field_validator("label")
+    @classmethod
+    def check_label(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_label(value)
+
+    clean_login_time = field_validator("auto_login_time")(_clean_login_time)
+
+
+class RevealedCredentials(BaseModel):
+    credentials: dict[str, str]
+
+
+class LoginUrl(BaseModel):
+    url: str
+
+
+class LoginCallback(BaseModel):
+    broker: str
+    params: dict[str, str]
+
+
+class LoginPaste(BaseModel):
+    url: str
+
+
+class LeverageProductOut(BaseModel):
+    symbol: str
+    product_id: int | None
+    setting: str | None
+    current: str | None
+    order_margin: str | None
+    minimum: str
+    maximum: str | None
+    high: bool
+    error: str | None
+
+
+class LeverageOut(BaseModel):
+    account_id: int
+    high_above: str
+    products: list[LeverageProductOut]
+    warning: str | None = None
+
+
+class LeverageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    leverage: dict[str, str | float | int | None]

@@ -1,0 +1,79 @@
+.domain-setup {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.domain-setup > .ip-list {
+  margin-top: 0;
+}
+
+.domain-link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+
+.domain-link:hover {
+  text-decoration: underline;
+}
+
+.domain-checks {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+  list-style: none;
+}
+
+.domain-check {
+  display: grid;
+  grid-template-columns: auto 4rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: 0.84rem;
+}
+
+.domain-check .data-dot {
+  transform: translateY(-0.05rem);
+}
+
+.domain-check .data-dot[data-tone="wait"] {
+  background: var(--line-strong);
+}
+
+.domain-check-label {
+  font-weight: 650;
+}
+
+.domain-check-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.domain-dns {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.domain-dns .ip-list {
+  margin-top: 0;
+}
+
+.domain-confirm {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.domain-confirm p {
+  margin: 0;
+  font-size: 0.86rem;
+}
