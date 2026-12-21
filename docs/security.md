@@ -4,7 +4,7 @@ Volrix Trade is a single-owner application. Give administrative access only to p
 
 ## First setup
 
-For a fresh local installation, follow the [quick start](../README.md#start-locally). On a remote host you can use an SSH tunnel with `ssh -L 8080:localhost:8080 user@server`. Enable two-factor sign-in and review active sessions.
+For a fresh local installation, follow the [quick start](../README.md#install). On a remote host you can use an SSH tunnel with `ssh -L 8080:localhost:8080 user@server`. Enable two-factor sign-in and review active sessions.
 
 ### Managed installations
 

@@ -79,7 +79,7 @@ When the API returns `{"status":"ok"}`, create your owner account.
   `sudo grep 'setup code:' /root/volrix-install.log`. Caddy requests a certificate on first use.
   Keep the log private and remove it after signing in.
 
-Enable two-factor authentication and [start on Paper](../README.md#your-first-paper-run).
+Enable two-factor authentication and [start on Paper](../README.md#your-first-paper-trade).
 If the health check fails, see [troubleshooting](#if-setup-stalls).
 
 ### AWS CloudFormation
@@ -144,7 +144,7 @@ linode-cli linodes create --label volrix --region in-bom-2 --type g6-standard-4 
 
 ## Deploy on Azure
 
-The [Deploy to Azure button](../README.md#deploy-to-the-cloud) opens a
+The [Deploy to Azure button](../README.md#run-it-on-a-server) opens a
 [deployment form](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deploy-to-azure-button).
 It requires a public `volrixqt/volrix-trade` repository with the `v0.1.0` tag. Until publication,
 use the [manual setup](#manual-setup) with a checkout you can access.
@@ -167,7 +167,7 @@ use the [manual setup](#manual-setup) with a checkout you can access.
 
 5. When cloud-init reports `done`, open **workspaceUrl** over HTTPS. Caddy requests a
    certificate on first use. Enter the one-time code to create the owner account, enable
-   two-factor authentication and follow the [paper setup](../README.md#your-first-paper-run).
+   two-factor authentication and follow the [paper setup](../README.md#your-first-paper-trade).
    Keep the install log private. Once you have signed in, remove it with
    `sudo rm /root/volrix-install.log`.
 
@@ -201,7 +201,7 @@ each public reinstall generates a new setup code and invalidates the previous on
 2. Restrict SSH to your own IP. For private access, remove public HTTP and HTTPS rules from
    both IPv4 and IPv6 firewalls. For public access, allow TCP 443 and use a domain.
 3. Connect over SSH. Install Git, OpenSSL and [Docker Engine with the Compose plugin](https://docs.docker.com/engine/install/ubuntu/).
-   Run `sudo -i` if Docker requires root, then follow the [quick start](../README.md#quick-start)
+   Run `sudo -i` if Docker requires root, then follow the [quick start](../README.md#install)
    in that shell. Choose **2** for an SSH tunnel or **1** with a domain for HTTPS.
 4. On an 8 GB server, start with `STRATEGY_MEMORY_LIMIT=4g` in the generated `.env` and run
    `docker compose up -d` before starting strategies. The Azure template sets this limit
