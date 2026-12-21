@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc" style="--bg:#f6f8fa;--text:#1f2328;--muted:#59636e;--box:#ffffff;--line:#d1d9e0;--arrow:#818b98;--core:#0b7285;--bus:#e6f6f8;--ext:#fff8e5;--extline:#bf8700;--sand:#faf7ff;--sandline:#8250df">
+<title id="title">Volrix Trade architecture</title>
+<desc id="desc">Clients reach the Next.js frontend, optionally through Caddy for HTTPS. The FastAPI backend and the worker services talk over NATS JetStream and Redis. stream, history and engine connect to broker APIs. Strategy code runs on an internal sandbox network and can only reach api.volrix.ai through the egress proxy.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--arrow)"/></marker>
+<style>.t{font:600 16px ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;fill:var(--text)} .d{font:13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--muted)} .l{font:600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--muted);letter-spacing:.06em} .h{font:600 16px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--text)}</style></defs>
+<rect width="1200" height="760" rx="14" fill="var(--bg)"/>
+<text x="40" y="30" class="l">REQUESTS</text>
+<rect x="40" y="44" width="250" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="56" y="74" class="h">You</text>
+<text x="56" y="96" class="d">Browser</text>
+<text x="56" y="115" class="d">AI assistants (MCP)</text>
+<rect x="340" y="44" width="240" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="356" y="74" class="t">caddy</text>
+<text x="356" y="96" class="d">Optional HTTPS on :443</text>
+<text x="356" y="115" class="d">Let's Encrypt certificates</text>
+<rect x="630" y="44" width="240" height="100" rx="10" fill="var(--box)" stroke="var(--core)" stroke-width="1.5"/>
+<text x="646" y="74" class="t">frontend</text>
+<text x="646" y="96" class="d">Next.js web app</text>
+<text x="646" y="115" class="d">127.0.0.1:8080</text>
+<rect x="920" y="44" width="240" height="100" rx="10" fill="var(--box)" stroke="var(--core)" stroke-width="1.5"/>
+<text x="936" y="74" class="t">backend</text>
+<text x="936" y="96" class="d">FastAPI · SQLite</text>
+<text x="936" y="115" class="d">REST API · MCP · Telegram</text>
+<path d="M290 94 H338" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M580 94 H628" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M870 94 H918" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="40" y="196" class="l">MESSAGE BUS</text>
+<rect x="40" y="210" width="1120" height="70" rx="10" fill="var(--bus)" stroke="var(--core)" stroke-width="1.5"/>
+<line x1="640" y1="222" x2="640" y2="268" stroke="var(--core)" stroke-opacity=".5" stroke-width="1.5"/>
+<text x="60" y="240" class="t">nats</text><text x="60" y="262" class="d">JetStream · commands, events and orders between services</text>
+<text x="660" y="240" class="t">redis</text><text x="660" y="262" class="d">Live ticks, candles and sessions</text>
+<path d="M1040 144 V208" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="40" y="336" class="l">SERVICES</text>
+<rect x="40" y="350" width="200" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="56" y="380" class="t">stream</text>
+<text x="56" y="402" class="d">Live broker feeds</text>
+<text x="56" y="421" class="d">candles · option Greeks</text>
+<path d="M140 350 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="270" y="350" width="200" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="286" y="380" class="t">history</text>
+<text x="286" y="402" class="d">Backfills candles</text>
+<text x="286" y="421" class="d">into DuckDB</text>
+<path d="M370 350 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="500" y="350" width="200" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="516" y="380" class="t">engine</text>
+<text x="516" y="402" class="d">Sends broker orders</text>
+<text x="516" y="421" class="d">pacing · reconciliation</text>
+<path d="M600 350 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="730" y="350" width="200" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="746" y="380" class="t">legs</text>
+<text x="746" y="402" class="d">Stops, targets</text>
+<text x="746" y="421" class="d">and trailing</text>
+<path d="M830 350 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="960" y="350" width="200" height="100" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="976" y="380" class="t">scheduler</text>
+<text x="976" y="402" class="d">Auto-login and</text>
+<text x="976" y="421" class="d">calendar jobs</text>
+<path d="M1060 350 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="40" y="540" width="660" height="110" rx="10" fill="var(--ext)" stroke="var(--extline)" stroke-width="1.5"/>
+<text x="56" y="570" class="h">Broker APIs</text>
+<text x="56" y="592" class="d">Zerodha · Angel One · FYERS · Upstox · Delta Exchange India and 5 more</text>
+<text x="56" y="611" class="d">Live ticks, historical candles and orders</text>
+<path d="M140 450 V538" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M370 450 V538" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M600 450 V538" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="730" y="500" width="430" height="190" rx="12" fill="var(--sand)" stroke="var(--sandline)" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="750" y="524" class="l" style="fill:var(--sandline)">SANDBOX NETWORK</text>
+<rect x="750" y="560" width="200" height="110" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="766" y="590" class="t">strategy</text>
+<text x="766" y="612" class="d">Your Python code</text>
+<text x="766" y="631" class="d">No keys, no broker</text>
+<text x="766" y="650" class="d">access</text>
+<rect x="980" y="560" width="160" height="110" rx="10" fill="var(--box)" stroke="var(--line)" stroke-width="1.5"/>
+<text x="996" y="590" class="t">egress</text>
+<text x="996" y="612" class="d">Outbound proxy</text>
+<text x="996" y="631" class="d">api.volrix.ai only</text>
+<path d="M950 615 H978" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M945 558 V282" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="40" y="726" class="d">A one-shot <tspan style="font-family:ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace">keys</tspan> container creates the encryption, service, NATS and Redis credentials before the other services start.</text>
+</svg>

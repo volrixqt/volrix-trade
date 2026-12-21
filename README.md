@@ -166,27 +166,12 @@ Paper trading simulates fills at **live prices**. The Paper account needs no cre
 
 ## Architecture
 
-Volrix Trade runs as isolated Docker Compose services communicating over authenticated **NATS JetStream** and **Redis**:
+Volrix Trade runs as isolated Docker Compose services that talk over authenticated **NATS JetStream** and **Redis**:
 
-```text
-Browser / API / MCP ──► [caddy (optional)] ──► frontend (Next.js :3000 ← 127.0.0.1:8080)
-                                                    │
-                                                    ▼
-                                               backend (FastAPI :8000, SQLite, Telegram, MCP)
-                                                    │
-                    ┌───────────────────────────────┼───────────────────────────────┐
-                    ▼                               ▼                               ▼
-           nats (JetStream) ◄──────────────────► redis                         scheduler
-          ┌────┬────┴────┬──────────┐         (ticks, bars,                 (auto-login &
-          ▼    ▼         ▼          ▼          sessions)                     calendar jobs)
-      stream  history   legs      engine
-    (live WS, (DuckDB, (stops,   (broker order
-     candles,  backfill, targets,  routing, pacing,
-     Greeks)   Greeks)   trails)   reconciliation)
-                  │
-                  ▼  (internal-only `sandbox` network; outbound via `egress` proxy only)
-              strategy (sandboxed Python runner; no encryption or service keys)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img src="docs/images/architecture-light.svg" alt="Volrix Trade architecture: clients reach the Next.js frontend, optionally through Caddy. The FastAPI backend and the stream, history, engine, legs and scheduler services talk over NATS JetStream and Redis. stream, history and engine connect to broker APIs. Strategy code runs on an internal sandbox network and reaches only api.volrix.ai through the egress proxy.">
+</picture>
 
 A one-shot `keys` container generates missing encryption, service, NATS, and Redis credentials before the other services start. Strategy code runs inside the `strategy` container on an internal Docker network without access to broker credentials or signing keys.
 
