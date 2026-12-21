@@ -1,64 +1,33 @@
 <p align="center">
-  <img src="frontend/public/brand/volrix-symbol-grey.svg" width="88" alt="Volrix Trade">
+  <img src="frontend/public/brand/volrix-symbol-grey.svg" width="80" alt="Volrix Trade">
 </p>
 
 <h1 align="center">Volrix Trade</h1>
 
 <p align="center">
-  <strong>Self-hosted live algorithmic trading for Indian markets and Delta Exchange India.</strong><br>
-  Stream live ticks, compute option Greeks, test on paper, and run Python strategies across multiple broker accounts from one workspace.
+  <strong>Run your own algo trading desk for Indian markets and Delta Exchange India.</strong><br>
+  Write a strategy in Python, test it on paper with live prices, then trade it on your broker accounts.<br>
+  Everything runs on your own computer or server.
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-you-can-do">Features</a> ·
   <a href="#supported-brokers">Brokers</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#your-first-paper-run">First paper run</a> ·
-  <a href="#server-setup">Server setup</a> ·
-  <a href="#documentation">Docs</a> ·
-  <a href="docs/security.md">Security</a>
+  <a href="#your-first-paper-trade">First paper trade</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#documentation">Docs</a>
 </p>
 
-Volrix Trade is a single-owner, self-hosted trading platform built with FastAPI, Next.js, NATS, and Redis. Run Python strategies across **NSE** (cash and F&O), **BSE** (F&O), **MCX** (commodities F&O), and **Delta Exchange India** (BTC and ETH options and perpetuals). Start any strategy on the built-in **Paper account** using live market data, then run paper and live broker accounts side by side to compare fills, reconcile positions, and review net P&L per account.
+<p align="center">
+  <img src="docs/images/dashboard.webp" alt="The Volrix Trade dashboard with accounts, running strategies and today's P&L">
+</p>
 
-## Key features
+## Install
 
-- **Live market data, history & Greeks:** Stream ticks from supported brokers, build 1-minute candles, archive ticks, download and backfill historical 1-minute and daily candles into DuckDB, and compute live and historical option Greeks plus ATM straddle series.
-- **Sandboxed Python strategies:** Paste a Python `Strategy` class or import saved strategies from Volrix. Supports multi-leg entries, strike selection (moneyness, premium, delta), stops, targets, trailing stops, re-entries, custom trading-day/DTE schedules, and `MultiStrategy` across multiple symbols.
-- **Multi-account execution & reconciliation:** Route one strategy across Paper and multiple live broker accounts with per-account lot multipliers, automatic freeze-quantity slicing, broker rate-limit pacing, optional hedge-first ordering, and live broker order/position reconciliation.
-- **Independent leg protection:** A dedicated leg manager monitors open stops, targets, and trailing stops even while a strategy stops or restarts.
-- **Performance & charges:** Track gross and net P&L, drawdowns, Sharpe/Sortino/Calmar ratios, realized fill slippage against signal prices, and Indian statutory/brokerage or Delta fee breakdowns.
-- **Operations & integrations:** Scheduled automatic broker logins, per-account static IP / SOCKS proxy routing, workspace kill switch, TOTP two-factor sign-in, Telegram alerts and commands, scoped REST API tokens, and an MCP server (`/api/mcp`).
+You need [Docker](https://docs.docker.com/get-docker/) (Engine 26+ with Compose 2.24+).
 
-## Supported brokers
-
-Volrix Trade ships ten live broker adapters and a built-in **Paper** broker in [`brokers/`](brokers/). You can use one account for market data and different accounts for execution.
-
-| Broker | Markets / segments | Login | Live feed (stream limit) | Historical candles | Notable limits |
-| --- | --- | --- | --- | --- | --- |
-| **Zerodha Kite** | NSE EQ, NSE F&O, BSE F&O, MCX F&O | Browser or auto | Recommended (3 × 3,000, OI) | 1m (60 d/req, OI), Daily | Orders 10/s, 400/min, 5,000/day; broker requires registered static IP |
-| **Angel One** | NSE EQ, NSE F&O, BSE F&O, MCX F&O | Browser or auto | Recommended (3 × 1,000, OI) | 1m (30 d/req, OI), Daily | No IOC on MCX; MTF unverified; order book 1/s; static IP required |
-| **FYERS** | NSE EQ, NSE F&O, BSE F&O, MCX F&O | Browser or auto | Recommended (1 × 5,000 Prime; no live OI) | 1m (97 d/req, 364 d depth, OI), Daily | Standard plan capped at 100 symbols; live OI ignored; no AMO |
-| **Upstox** | NSE EQ, NSE F&O, BSE F&O *(no MCX orders)* | Browser or auto | Recommended (2 × 1,000, OI) | 1m (30 d/req, OI), Daily | Live feed ~1 s sampled; MCX orders blocked (unverified unit); MTF unverified; static IP required |
-| **5paisa** | NSE EQ, NSE F&O, BSE F&O, MCX F&O | Browser or auto | Backup (1 × 1,000 provisional, OI unverified) | 1m (120 d/req, no OI), Daily | No IOC; MTF unverified; live OI takes a second subscription per contract |
-| **Kotak Neo** | NSE EQ, NSE F&O, BSE F&O *(no MCX orders)* | API (TOTP) | Backup (2 × 3,000, OI) | 1m (30 d/req, no OI) | No daily history; no MCX orders; no IOC on MCX; MTF unverified; static IP required |
-| **Nubra** | NSE EQ, NSE F&O, BSE F&O *(no MCX orders)* | API (TOTP) | Backup (2 × 2,000, MCX OI unverified) | 1m (30 d/req, 90 d depth, OI), Daily | No MTF; no MCX orders; AMO requires `LIMIT` + `DAY`; quote batch size 1 |
-| **Arrow** | NSE EQ, NSE F&O, BSE F&O *(no MCX orders)* | Browser or auto | Backup (2 × 1,000, OI) | 1m (60 d/req, OI), Daily | No MTF; no AMO; no MCX orders; whole-second stream timestamps |
-| **Pocketful** | NSE EQ, NSE F&O, BSE F&O *(no MCX orders)* | Browser or auto | Backup (2 × 1,000, OI) | 1m (60 d/req, no OI) | No daily history; no MCX orders; no MCX REST quotes; MTF unverified; quote batch size 1 |
-| **Delta Exchange India** | `DELTA_FO` (BTC & ETH options and perpetuals) | API key & secret | Recommended, public (2 × 1,500 measured, OI) | 1m (7 d/req, OI, public) | `CARRYFORWARD` only; no AMO; no daily history; public feed/history need no login |
-| **Paper** | NSE EQ, NSE F&O, BSE F&O, MCX F&O, `DELTA_FO` | Always logged in | None (fills from live stream) | — | Simulated fills from live prices; requires a broker feed for market data |
-
-See the [broker compatibility matrix](docs/brokers.md) for live order check notes, feed caveats, and market details.
-
-## Quick start
-
-**Requirements:** **Docker Engine 26+** (Linux containers) and **Docker Compose 2.24+**. Docker builds or runs all Python and Node.js services, so local Node.js and Python runtimes are not needed for source installs.
-
-Choose a [managed install](#managed-install) for Ed25519-signed releases and in-app updates, [start locally](#start-locally) from source with `scripts/install.sh`, or [deploy to a VPS](#server-setup). Use a dedicated Docker host and [back up existing workspaces](#updates-and-backups) before switching installation methods.
-
-### Managed install
-
-Check [volrix.trade/install](https://volrix.trade/install/) to review the scripts and downloads first. On macOS or Linux you also need **Python 3.9+** and **curl**.
+**One command** (macOS and Linux also need Python 3.9+):
 
 ```sh
 # macOS / Linux
@@ -66,201 +35,177 @@ curl -fsSL https://volrix.trade/install.sh | sh
 ```
 
 ```powershell
-# Windows x64 (PowerShell)
+# Windows (PowerShell)
 irm https://volrix.trade/install.ps1 | iex
 ```
 
-The manager verifies signed release metadata against digest-pinned images, starts [localhost:8080](http://localhost:8080), and enables **Software updates** in the sidebar. Rerun it after a reboot or configure automatic `resume` ([managed installation guide](docs/security.md#managed-installations)).
+This installs the latest signed release and turns on one-click updates inside the app. You can [read the scripts first](https://volrix.trade/install/).
 
-### Start locally
-
-Requires **Git**, **OpenSSL**, **Docker Engine 26+**, and **Docker Compose 2.24+**. (Git is optional if you downloaded a source archive instead of cloning.)
+**Or from source:**
 
 ```sh
 git clone https://github.com/volrixqt/volrix-trade.git
 cd volrix-trade
-./scripts/install.sh
-```
-
-The [installer](scripts/install.sh) generates encryption and service keys in `.env` and `service.env`, asks how you want to reach the app, gets the images, and starts the Compose stack. **Press Enter or `2` for local access** (`http://localhost:8080`).
-
-When the checkout is a published release, the installer downloads that release's prebuilt images, which takes a few minutes. Any other checkout, such as `main`, builds the images on your machine, which can take 10 to 25 minutes. To install the newest release:
-
-```sh
 VOLRIX_REF=latest ./scripts/install.sh
 ```
 
-For unattended runs without prompts:
+Either way, open **[localhost:8080](http://localhost:8080)** and create your account. The installer asks whether the app should be reachable only on this machine (the default) or publicly with HTTPS; see [more install options](#more-install-options).
 
-```sh
-# Localhost only (default for fresh unattended installs)
-VOLRIX_ACCESS=local ./scripts/install.sh
+## What you can do
 
-# Public HTTPS through built-in Caddy (point DNS A record and open TCP 80/443 first)
-VOLRIX_DOMAIN=trade.example.com ./scripts/install.sh
-```
+- **Paper trade with live prices.** Every strategy can run on the built-in Paper account first, so you see real fills and P&L without risking money.
+- **Write strategies in Python.** Multi-leg options, strike selection by moneyness, premium or delta, stops, targets, trailing stops and re-entries. Start from the [examples](backend/guide/examples.md).
+- **Trade on several accounts at once.** Run one strategy on Paper and any number of broker accounts side by side, each with its own lot size. Volrix checks your broker positions against its own.
+- **See live data and history.** Live ticks, 1-minute candles, stored history and option Greeks for NSE, BSE, MCX and Delta Exchange.
+- **Know your real P&L.** Net of brokerage and charges, with drawdown, win rate and other stats per strategy and per account.
+- **Stay in control.** A kill switch, automatic morning broker logins, Telegram alerts and two-factor sign-in.
+- **Use it from AI assistants.** A built-in MCP server lets Claude, ChatGPT and other assistants read your desk and, with your confirmation, act on it.
 
-Open [localhost:8080](http://localhost:8080) (or your HTTPS domain) and create the owner account. On a public install, enter the **one-time setup code** printed in the terminal. Verify the stack from the host with:
+<table>
+  <tr>
+    <td><img src="docs/images/strategy.webp" alt="A running strategy with its open legs, stops and targets"></td>
+    <td><img src="docs/images/new-strategy.webp" alt="Creating a new strategy from pasted Python code"></td>
+  </tr>
+  <tr>
+    <td align="center">Follow each strategy leg by leg</td>
+    <td align="center">Paste your code and pick where it trades</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/streaming.webp" alt="Live market data streaming from Angel One and Delta Exchange"></td>
+    <td><img src="docs/images/mcp.webp" alt="The API and MCP page for connecting AI assistants"></td>
+  </tr>
+  <tr>
+    <td align="center">Stream live prices from your brokers</td>
+    <td align="center">Connect AI assistants over MCP</td>
+  </tr>
+</table>
 
-```sh
-curl -fsS http://127.0.0.1:8080/api/health
-```
+## Supported brokers
 
-Expect `{"status":"ok"}`.
+**Zerodha** · **Angel One** · **FYERS** · **Upstox** · **5paisa** · **Kotak Neo** · **Nubra** · **Arrow** · **Pocketful** · **Delta Exchange India** · and a built-in **Paper** account
+
+Markets: NSE (stocks and F&O), BSE (F&O), MCX (commodity F&O), and BTC and ETH options and perpetuals on Delta Exchange India. You can use one broker for market data and others for orders. Logins, data limits and what each broker supports are in the [broker guide](docs/brokers.md).
+
+## Your first paper trade
+
+1. **Connections → Brokers:** connect a broker for market data. For BTC or ETH, Delta Exchange's public feed needs no login.
+2. **Connections → Streaming:** turn on the markets your strategy needs and check that prices are arriving.
+3. **Strategies → New strategy:** paste an [example](backend/guide/examples.md), choose the market and timeframe, and keep only the **Paper** account selected.
+4. **Start** it, then watch the fills under **Orders** and the results under **Performance**.
+
+> [!WARNING]
+> A strategy with a broker account selected places **real orders**. Check for the **Paper** badge before you start.
+
+## How it works
+
+Volrix Trade runs as a set of Docker containers on your machine. Your broker keys stay there, encrypted, and your strategy code runs in a sandbox that can't see them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img src="docs/images/architecture-light.svg" alt="Volrix Trade architecture: clients reach the Next.js frontend, optionally through Caddy. The FastAPI backend and the stream, history, engine, legs and scheduler services talk over NATS JetStream and Redis. stream, history and engine connect to broker APIs. Strategy code runs on an internal sandbox network and reaches only api.volrix.ai through the egress proxy.">
+</picture>
+
+## Run it on a server
+
+A small server is enough to start: **2 vCPUs, 8 GB RAM, 128 GB SSD and a static IPv4 address** (most Indian brokers require a registered static IP for orders).
+
+- **AWS Lightsail, Linode or DigitalOcean:** paste [`deploy/cloud-init.sh`](deploy/cloud-init.sh) into the launch script field of an Ubuntu 24.04 server. On AWS you can also use [`deploy/lightsail.yaml`](deploy/lightsail.yaml).
+- **Azure:** [![Deploy to Azure](https://img.shields.io/badge/Deploy-Azure-0078D4)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fvolrixqt%2Fvolrix-trade%2Fv0.1.0%2Fdeploy%2Fazuredeploy.json)
+
+The [hosting guide](docs/hosting.md) covers sizing, firewalls, HTTPS and manual setup.
+
+## Updates and backups
+
+- **One-command install:** use **Software updates** in the sidebar. It backs up your data before each update and can roll back.
+- **Source install:** back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`.
+
+Back up the Docker volumes (`app-data` holds your database) and your keys (`.env` and `service.env`). See [keys and backups](docs/security.md#where-the-keys-come-from).
+
+> [!CAUTION]
+> `docker compose down -v` deletes all your data and any keys stored in Docker volumes.
+
+## More install options
 
 <details>
-<summary>Compose-only setup (without scripts/install.sh)</summary>
+<summary>Choose how to reach the app</summary>
 
-From the folder containing `compose.yaml`, run:
+| You want | Choose in the installer | Then open |
+| --- | --- | --- |
+| Only this computer | `2` (default), or `VOLRIX_ACCESS=local` | [localhost:8080](http://localhost:8080) |
+| A server, privately | `2` on the server | `ssh -N -L 8080:localhost:8080 user@server`, then [localhost:8080](http://localhost:8080) |
+| A server with your domain and HTTPS | `1` and your domain, or `VOLRIX_DOMAIN=trade.example.com` | `https://trade.example.com` (point DNS at the server and open ports 80 and 443 first) |
+| A server by IP only | `1` with no domain, or `VOLRIX_ACCESS=public` | `http://<server-ip>` (unencrypted; add a domain later in **Settings → Domain**) |
+| Your own reverse proxy | `2`, then proxy HTTPS to `127.0.0.1:8080` | Set `PUBLIC_URL`, `ALLOWED_ORIGINS` and `TRUSTED_PROXY_HOPS` in `.env` |
+
+On a public install, the terminal prints a **one-time setup code** for creating your account. After changing the address, update the redirect URL in each broker's API settings to `<your-url>/connect/<broker>`.
+
+</details>
+
+<details>
+<summary>Installer settings</summary>
+
+| Variable | Effect |
+| --- | --- |
+| `VOLRIX_ACCESS` | `local` (this machine only) or `public` (Caddy on ports 80 and 443). |
+| `VOLRIX_DOMAIN` | Link a domain and serve it over HTTPS. |
+| `VOLRIX_REF` | Install a release (`v1.2.3`), the newest release (`latest`) or a commit. Needs a Git checkout. |
+| `VOLRIX_BUILD` | `1` builds the images on your machine instead of downloading them. |
+| `VOLRIX_IMAGES` | Image name prefix for releases (default `ghcr.io/volrixqt/volrix-trade`). |
+| `VOLRIX_DIR` | Install folder (default: the current checkout, otherwise `volrix-trade`). |
+| `VOLRIX_REPO` | Git URL to clone (default `https://github.com/volrixqt/volrix-trade.git`). |
+
+On a release, the installer downloads ready-made images in a few minutes. Any other checkout, such as `main`, builds them on your machine, which takes 10 to 25 minutes.
+
+</details>
+
+<details>
+<summary>Docker Compose only</summary>
+
+From the folder with `compose.yaml`:
 
 ```sh
 docker compose up -d --build
 ```
 
-This starts locally on `http://127.0.0.1:8080`, and the one-shot `keys` service generates missing keys in Docker volumes. To use file-based keys in `.env` and `service.env` instead, run `./scripts/init-env.sh --production` **before the first start**. See [key storage and backup](docs/security.md#where-the-keys-come-from).
+This serves `http://127.0.0.1:8080` and creates any missing keys in Docker volumes. To keep the keys in `.env` and `service.env` instead, run `./scripts/init-env.sh --production` before the first start.
 
 </details>
-
-### Reaching the app: local vs public access
-
-| Mode | How to configure | How to open Volrix Trade |
-| --- | --- | --- |
-| **Localhost** | Choose `2` or `VOLRIX_ACCESS=local` | [localhost:8080](http://localhost:8080) on the same machine |
-| **Remote via SSH tunnel** | Choose `2` or `VOLRIX_ACCESS=local` on the server | Run `ssh -N -L 8080:localhost:8080 user@server` locally, then open [localhost:8080](http://localhost:8080) |
-| **Public HTTPS (built-in Caddy)** | Choose `1` + domain, or `VOLRIX_DOMAIN=trade.example.com` | `https://trade.example.com` (Caddy obtains a Let's Encrypt certificate on first visit; requires TCP 80 and 443) |
-| **Public IP only** | Choose `1` and leave domain blank, or `VOLRIX_ACCESS=public` | `http://<server-ip>` on port 80 (unencrypted — use SSH or link a domain in **Settings → Domain** for sign-in) |
-| **Existing reverse proxy** | Choose `2` (`VOLRIX_ACCESS=local`), create owner locally | Proxy HTTPS to `http://127.0.0.1:8080` and set `PUBLIC_URL`, `ALLOWED_ORIGINS`, and `TRUSTED_PROXY_HOPS` in `.env` |
-
-Notes on `scripts/install.sh` behaviour:
-- Port `8080` always stays bound to `127.0.0.1`; public mode adds the `caddy` container on ports `80` and `443`.
-- If port `80` or `443` is already in use by another process, the installer falls back to local access.
-- Switching an existing public install to `VOLRIX_ACCESS=local` unlinks the domain and removes the `caddy` container. Rerunning on an existing public install requires setting `VOLRIX_ACCESS` explicitly.
-- After changing your URL, update each broker's redirect URL (`<your-url>/connect/<broker>`). Web MCP assistants require a reachable HTTPS URL (`https://<your-domain>/api/mcp`).
 
 <details>
-<summary>Environment variables supported by scripts/install.sh</summary>
-
-| Variable | Effect |
-| --- | --- |
-| `VOLRIX_ACCESS` | `local` for localhost only, or `public` for Caddy (`domain` aliases to `public`). |
-| `VOLRIX_DOMAIN` | Link a domain and enable public access. Cannot be combined with `VOLRIX_ACCESS=local`. |
-| `VOLRIX_REF` | Check out a release tag (`v1.2.3`), the newest release (`latest`) or a commit in a clean Git checkout. Cannot be used with a non-Git source archive. |
-| `VOLRIX_BUILD` | Set to `1` to build the images on this machine even when the checkout is a published release. |
-| `VOLRIX_IMAGES` | Image name prefix for published releases (default `ghcr.io/volrixqt/volrix-trade`). |
-| `VOLRIX_DIR` | Source directory. Defaults to `.` when run inside a checkout/archive, otherwise `volrix-trade`. |
-| `VOLRIX_REPO` | Git URL used when cloning a missing checkout (default `https://github.com/volrixqt/volrix-trade.git`). |
-
-</details>
-
-## Your first paper run
-
-Paper trading simulates fills at **live prices**. The Paper account needs no credentials, but a strategy still needs a live market data stream.
-
-1. In **Brokers**, connect a broker account with data for your market (or use Delta Exchange's public feed for BTC/ETH). Register the redirect URL shown by Volrix in the broker's API console if required.
-2. In **Data streaming**, subscribe to the instruments your strategy needs (for the [first NIFTY example](backend/guide/examples.md), NIFTY and its nearest weekly options) and confirm ticks are arriving.
-3. Open **Strategies → New strategy → Paste code**, paste the example class, set `NIFTY`, `NSE_FO`, 1-minute timeframe, and intraday mode, keep only **Paper account** enabled, and select **Create strategy**.
-4. Confirm the **Paper** badge before starting. Watch **Orders** for simulated fills and **Performance** for closed trades.
-
-> [!WARNING]
-> **Live** and **Live + Paper** send real broker orders. For simulation only, verify that the strategy shows **Paper**. Connecting a broker for market data and enabling it on a strategy are separate steps.
-
-## Architecture
-
-Volrix Trade runs as isolated Docker Compose services communicating over authenticated **NATS JetStream** and **Redis**:
-
-```text
-Browser / API / MCP ──► [caddy (optional)] ──► frontend (Next.js :3000 ← 127.0.0.1:8080)
-                                                    │
-                                                    ▼
-                                               backend (FastAPI :8000, SQLite, Telegram, MCP)
-                                                    │
-                    ┌───────────────────────────────┼───────────────────────────────┐
-                    ▼                               ▼                               ▼
-           nats (JetStream) ◄──────────────────► redis                         scheduler
-          ┌────┬────┴────┬──────────┐         (ticks, bars,                 (auto-login &
-          ▼    ▼         ▼          ▼          sessions)                     calendar jobs)
-      stream  history   legs      engine
-    (live WS, (DuckDB, (stops,   (broker order
-     candles,  backfill, targets,  routing, pacing,
-     Greeks)   Greeks)   trails)   reconciliation)
-                  │
-                  ▼  (internal-only `sandbox` network; outbound via `egress` proxy only)
-              strategy (sandboxed Python runner; no encryption or service keys)
-```
-
-A one-shot `keys` container generates missing encryption, service, NATS, and Redis credentials before the other services start. Strategy code runs inside the `strategy` container on an internal Docker network without access to broker credentials or signing keys.
-
-## Server setup
-
-For a small workspace, start with **2 vCPUs, 8 GB RAM, 128 GB SSD, and a static IPv4 address**. See the [VPS hosting guide](docs/hosting.md) for sizing, firewall rules, and manual setup.
-
-### Deploy to the cloud
-
-**AWS Lightsail, Akamai Linode, and DigitalOcean** can install Volrix Trade on first boot using [`deploy/cloud-init.sh`](deploy/cloud-init.sh) on Ubuntu 24.04 LTS (x86-64). Copy the raw script into the provider's launch script / User Data field (private SSH access by default; set `VOLRIXDOMAIN` for HTTPS). AWS users can also launch [`deploy/lightsail.yaml`](deploy/lightsail.yaml) via CloudFormation for a static IP and locked-down firewall.
-
-**Azure** provides a template deployment with a static IPv4 address and DNS name for HTTPS ([Azure setup guide](docs/hosting.md#deploy-on-azure)):
-
-[![Launch Azure](https://img.shields.io/badge/Launch-Azure-0078D4?style=for-the-badge)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fvolrixqt%2Fvolrix-trade%2Fv0.1.0%2Fdeploy%2Fazuredeploy.json)
-
-These templates pull the `v0.1.0` tag. See [docs/hosting.md](docs/hosting.md) for provider CLI examples, firewall setup, and first sign-in.
-
-## Updates and backups
-
-- **Managed installations:** Use **Software updates** in the sidebar. The manager snapshots Docker volumes before switching and supports rollback (`restore`). See [managed installations](docs/security.md#managed-installations).
-- **Source installations:** Choose a maintenance window with no active trading, back up your Docker volumes (`app-data` holds the SQLite database) and keys (`.env` and `service.env`, or the `encryption-key` / `service-key` volumes), then update from a clean checkout:
-
-```sh
-git fetch --tags
-git checkout --detach RELEASE_TAG && docker compose up -d --build
-docker compose ps
-```
-
-> [!CAUTION]
-> **`docker compose down -v` permanently deletes all Docker volumes**, including your workspace database and any volume-stored encryption keys. Keep encrypted off-host backups of both data and keys.
-
-## Troubleshooting and offline tests
-
-Check container status and logs from your installation directory:
+<summary>Troubleshooting and tests</summary>
 
 ```sh
 docker compose ps -a
 docker compose logs --tail=100 backend frontend
+curl -fsS http://127.0.0.1:8080/api/health   # expect {"status":"ok"}
 ```
 
-Common checks:
-- The `keys` container exiting with status `0` is expected. `frontend` waits for `backend` to report healthy.
-- If HTTPS fails, verify DNS A records, inbound TCP 80/443, **Settings → Domain**, and `docker compose logs --tail=100 caddy`.
-- If a Paper strategy has no fills, verify market hours, live stream ticks, and the strategy's entry conditions ([Paper broker](docs/execution.md#8-paper-broker)).
+- The `keys` container exits with status `0`; that's expected.
+- HTTPS not working: check the DNS record, ports 80 and 443, **Settings → Domain** and `docker compose logs caddy`.
+- A Paper strategy with no fills: check market hours, that prices are streaming, and the strategy's entry rules.
 
-Run the synthetic offline test suite without network access:
+Run the offline test suite:
 
 ```sh
 docker build --target checks -f deploy/python.Dockerfile -t volrix-trade-checks .
 docker run --rm --network none -e DATA_DIR=/tmp/workspace -e NUMBA_CACHE_DIR=/tmp/numba volrix-trade-checks python -m pytest -q -p no:cacheprovider
 ```
 
+</details>
+
 ## Documentation
 
-| Document | Covers |
-| --- | --- |
-| [docs/brokers.md](docs/brokers.md) | Broker login methods, market data limits, MCX support, and live check notes |
-| [docs/execution.md](docs/execution.md) | Index option tick rounding, order monitoring, Paper broker, and static IPs |
-| [docs/hosting.md](docs/hosting.md) | VPS sizing, cloud templates (Lightsail, Linode, DigitalOcean, Azure), and manual setup |
-| [docs/security.md](docs/security.md) | Threat model, managed updates, key storage/backups, and upgrading |
-| [docs/telemetry.md](docs/telemetry.md) | Optional usage statistics (off by default) and exact JSON schema |
-| [backend/guide/strategy_code.md](backend/guide/strategy_code.md) | Writing strategies: callbacks, legs, strike selection, exits, and Delta Exchange |
-| [backend/guide/examples.md](backend/guide/examples.md) | Complete NIFTY, BTC, and ETH strategy examples |
-| [backend/guide/accounts_and_markets.md](backend/guide/accounts_and_markets.md) | Segments, trading hours, account rules, and lot multipliers |
-| [backend/guide/monitoring.md](backend/guide/monitoring.md) | Dashboard, logs, reconciliation, and P&L tools |
-| [backend/guide/safety.md](backend/guide/safety.md) | Destructive actions, kill switch, and pre-live checklist |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+- [Writing strategies](backend/guide/strategy_code.md) and [examples](backend/guide/examples.md)
+- [Brokers](docs/brokers.md) · [Markets and accounts](backend/guide/accounts_and_markets.md) · [Orders and the Paper account](docs/execution.md)
+- [Monitoring and P&L](backend/guide/monitoring.md) · [Safety and the pre-live checklist](backend/guide/safety.md)
+- [Hosting](docs/hosting.md) · [Security, keys and updates](docs/security.md) · [Usage statistics](docs/telemetry.md) · [Changelog](CHANGELOG.md)
 
-## Security, privacy, and feedback
+## Privacy, security and feedback
 
-- **Privacy:** Usage statistics are **off by default**. Opting in under **Settings → Usage statistics** sends hourly aggregate broker call counts and latency buckets only — never credentials, symbols, orders, or strategy code ([details](docs/telemetry.md)).
-- **Security reports:** Report vulnerabilities privately via GitHub's security advisory flow or email [hello@volrix.ai](mailto:hello@volrix.ai) ([docs/security.md](docs/security.md#reporting-a-problem)).
-- **Issues & feature requests:** Use GitHub **Issues** ([bug report](.github/ISSUE_TEMPLATE/bug_report.yml), [feature request](.github/ISSUE_TEMPLATE/feature_request.yml)). Strip credentials, account IDs, setup codes, strategy code, and logs before posting.
+- **Privacy:** usage statistics are **off** unless you turn them on in **Settings**. Even then, only counts and timings of broker calls are sent; never credentials, symbols, orders or code ([details](docs/telemetry.md)).
+- **Security issues:** report them privately through GitHub's security advisories or to [hello@volrix.ai](mailto:hello@volrix.ai).
+- **Bugs and ideas:** open a GitHub issue. Remove credentials, account IDs and logs first.
 
 ## License
 
-Volrix Trade is licensed under the [Apache License, Version 2.0](LICENSE). The vendored [py_lets_be_rational](core/greeks/vendor/py_lets_be_rational/LICENSE) and [py_vollib_vectorized](core/greeks/vendor/py_vollib_vectorized/LICENSE) libraries retain their MIT licenses.
+[Apache License 2.0](LICENSE). The bundled [py_lets_be_rational](core/greeks/vendor/py_lets_be_rational/LICENSE) and [py_vollib_vectorized](core/greeks/vendor/py_vollib_vectorized/LICENSE) libraries keep their MIT licenses.

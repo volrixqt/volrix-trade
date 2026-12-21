@@ -3,7 +3,7 @@
 Volrix Trade includes ten broker adapters and a built-in **Paper account**. You can use one
 account for market data and a different account for execution. For a first run, select only
 Paper on the strategy. It simulates fills from the selected feed and needs no broker login of
-its own. [Try a paper strategy](../README.md#your-first-paper-run).
+its own. [Try a paper strategy](../README.md#your-first-paper-trade).
 
 ## Login and market data
 

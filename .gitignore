@@ -97,6 +97,7 @@ test_*.py
 !/docs/execution.md
 !/docs/security.md
 !/docs/telemetry.md
+!/docs/images/
 !/backend/guide/accounts_and_markets.md
 !/backend/guide/briefing.md
 !/backend/guide/create_and_run.md
