@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { api, type Account, type AccountFunds, type MoneyByCurrency } from "@/lib/api";
+import { api, type Account, type AccountFunds, type MoneyByCurrency, type MonitorStrategy } from "@/lib/api";
 import { mergedMoney } from "@/lib/display-currency";
 import { pnlClass } from "@/lib/format";
 import { formatCompactMoney, formatMoney, moneyEntries, shownMoney, useMonitor } from "@/lib/monitor";
@@ -12,6 +12,7 @@ import { usePolling } from "@/lib/use-polling";
 import { BrokerMark } from "./broker-mark";
 import { convertedRate, hasFunds, rateText, staleFunds, useDeltaView, useShownFunds } from "./funds";
 import { AccountsIcon, PositionsIcon, WalletIcon } from "./icons";
+import { activeOn, activityOf } from "./strategy-status";
 
 const full = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
@@ -248,6 +249,11 @@ export function MarginStatus() {
   );
 }
 
+function activityNote(accountId: number, strategies: MonitorStrategy[]): string {
+  const { running, waiting } = activityOf(activeOn(accountId, strategies));
+  return `${running.length} running${waiting.length ? ` · ${waiting.length} waiting` : ""}`;
+}
+
 export function PositionsStatus() {
   const { data, streaming, updatedAt, refresh } = useMonitor();
   usePolling(() => {
@@ -313,7 +319,7 @@ export function PositionsStatus() {
                 {account.label}
                 <span className="tb-row-meta">
                   {account.logged_in
-                    ? `${account.open_legs} open legs · ${account.running_strategies} running`
+                    ? `${account.open_legs} open legs · ${activityNote(account.account_id, data.strategies)}`
                     : "Logged out"}
                 </span>
               </span>

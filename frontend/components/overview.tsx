@@ -27,6 +27,7 @@ import { TickerStrip } from "./dashboard-ticker";
 import { GitHubStarPrompt } from "./github-star";
 import { LegTable } from "./leg-table";
 import { KIND_LABEL, kindOf } from "./strategy-badges";
+import { activityOf } from "./strategy-status";
 import { Notice, Skeleton } from "./ui";
 
 const today = new Intl.DateTimeFormat("en-IN", {
@@ -80,7 +81,7 @@ function pauseSpec(data: MonitorSummary, paused: boolean): ConfirmSpec {
     title: paused ? "Pause new entries?" : "Resume new entries?",
     lines: [
       <>
-        <strong>{plural(target.length, "running strategy", "running strategies")}</strong> ({split(target)})
+        <strong>{plural(target.length, "active strategy", "active strategies")}</strong> ({split(target)})
         {paused ? " stop taking new entries" : " can take new entries again"}:
       </>,
       <span key="list" className="db-dialog-scroll" tabIndex={0} aria-label="Strategies">
@@ -122,8 +123,8 @@ function squareoffAllSpec(data: MonitorSummary): ConfirmSpec {
       </>,
       <ExitPreview key="legs" />,
       <>
-        New entries get <strong>paused</strong> on {plural(active.length, "running strategy", "running strategies")}{" "}
-        ({split(active)}), so nothing enters again until you resume entries. The strategies stay running.
+        New entries get <strong>paused</strong> on {plural(active.length, "active strategy", "active strategies")}{" "}
+        ({split(active)}), so nothing enters again until you resume entries. The strategies stay active.
       </>,
     ],
     confirm: openLegs ? `Square off ${plural(openLegs, "leg")} and pause entries` : "Pause all entries",
@@ -166,9 +167,9 @@ function readiness(data: MonitorSummary, accounts: Account[] | undefined): Readi
   const loggedIn = (id: number) =>
     summaryAccount.get(id)?.logged_in ?? brokers.find((account) => account.id === id)?.session.status === "active";
 
-  const liveRunning = data.strategies.filter((strategy) => strategy.running && strategy.mode === "live");
+  const liveActive = data.strategies.filter((strategy) => strategy.running && strategy.mode === "live");
   const needed = new Map<number, string>();
-  for (const strategy of liveRunning)
+  for (const strategy of liveActive)
     for (const account of strategy.accounts)
       if (account.account_id !== 0 && account.linked && account.enabled) needed.set(account.account_id, account.label);
 
@@ -189,13 +190,20 @@ function readiness(data: MonitorSummary, accounts: Account[] | undefined): Readi
   );
 
   let live: Readiness["live"] = null;
-  if (liveRunning.length === 0) {
+  if (liveActive.length === 0) {
     live = { text: "No live strategy running", ready: true };
   } else {
     const ids = [...needed.keys()];
     const ok = ids.filter(loggedIn).map((id) => needed.get(id) ?? "");
     const out = ids.filter((id) => !loggedIn(id)).map((id) => needed.get(id) ?? "");
-    const head = `${plural(liveRunning.length, "live strategy", "live strategies")} running`;
+    const { running, waiting } = activityOf(liveActive);
+    const counted = (count: number) => plural(count, "live strategy", "live strategies");
+    const head =
+      waiting.length === 0
+        ? `${counted(running.length)} running`
+        : running.length === 0
+          ? `${counted(waiting.length)} waiting`
+          : `${counted(running.length)} running, ${waiting.length} waiting`;
     const parts = [head];
     if (ok.length) parts.push(`${names(ok)} logged in`);
     if (out.length) parts.push(`${names(out)} logged out`);
@@ -216,7 +224,7 @@ function readiness(data: MonitorSummary, accounts: Account[] | undefined): Readi
         .sort();
       const parts = [
         `${plural(idle.length, "broker session")} logged out`,
-        "not used by running strategies",
+        "not used by active strategies",
       ];
       const [first, last] = [times[0], times[times.length - 1]];
       if (times.length) parts.push(`auto-login ${first}${last !== first ? ` to ${last}` : ""}`);
@@ -435,7 +443,7 @@ export function Overview() {
                   disabled={counts.active.length === 0}
                   onClick={() => setAsk(pauseSpec(data, true))}
                 >
-                  {counts.active.length > 0 ? `Pause entries (${counts.active.length} running)` : "Pause entries"}
+                  {counts.active.length > 0 ? `Pause entries (${counts.active.length} active)` : "Pause entries"}
                 </button>
               )}
               {counts.paused.length > 0 && (

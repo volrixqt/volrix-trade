@@ -132,6 +132,36 @@ export function phaseOf(view: Pick<StrategyView, "state" | "desiredState">): Pha
   return isActive(view) ? "running" : "stopped";
 }
 
+export type Activity = { running: MonitorStrategy[]; waiting: MonitorStrategy[] };
+
+export function activityOf(strategies: MonitorStrategy[]): Activity {
+  const inPhase = (phase: Phase) =>
+    strategies.filter(
+      (strategy) => phaseOf({ state: strategy.state, desiredState: strategy.desired_state }) === phase,
+    );
+  return { running: inPhase("running"), waiting: inPhase("waiting") };
+}
+
+export function activeOn(accountId: number, strategies: MonitorStrategy[]): MonitorStrategy[] {
+  return strategies.filter(
+    (strategy) =>
+      strategy.running &&
+      strategy.accounts.some((link) => link.account_id === accountId && link.linked !== false && link.enabled),
+  );
+}
+
+export function activeText(count: number, { running, waiting }: Activity): string {
+  const text = `${count} active ${count === 1 ? "strategy" : "strategies"}`;
+  if (waiting.length === 0 || running.length + waiting.length !== count) return text;
+  return `${text} (${running.length} running, ${waiting.length} waiting)`;
+}
+
+export function waitingTitle(waiting: MonitorStrategy[]): string {
+  return waiting
+    .map((strategy) => [strategy.name, strategy.state_message?.split(". ")[0]].filter(Boolean).join(" · "))
+    .join("\n");
+}
+
 export function statusOf(view: Pick<StrategyView, "mode" | "kind" | "state" | "desiredState" | "entriesPaused">): {
   label: string;
   state: string;

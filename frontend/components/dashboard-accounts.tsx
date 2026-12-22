@@ -35,6 +35,7 @@ import {
 import { fundsProblem, staleFunds, useDeltaView, useShownFunds } from "./funds";
 import { ListIcon, PinIcon, PnlIcon, PositionsIcon, PowerIcon } from "./icons";
 import { MtmButton } from "./mtm-dialog";
+import { activeOn, activeText, activityOf, waitingTitle, type Activity } from "./strategy-status";
 
 type FundsView = {
   available: string | null;
@@ -119,7 +120,9 @@ async function stopEntries(account: MonitorAccount, targets: EntryTarget[]): Pro
 }
 
 function ordersSpec(account: MonitorAccount, strategies: MonitorStrategy[]): ConfirmSpec {
-  const running = runningOn(account, strategies).map((strategy) => strategy.name);
+  const active = activeOn(account.account_id, strategies);
+  const names = active.map((strategy) => strategy.name).join(", ");
+  const count = activeText(active.length, activityOf(active));
   if (account.disabled)
     return {
       title: `Turn on orders for ${account.label}?`,
@@ -127,10 +130,10 @@ function ordersSpec(account: MonitorAccount, strategies: MonitorStrategy[]): Con
         <>
           Volrix places orders on <strong>{account.label}</strong> again.
         </>,
-        <span key="running" className="db-muted">
-          {running.length > 0
-            ? `${plural(running.length, "running strategy", "running strategies")} can enter here again: ${running.join(", ")}.`
-            : "No running strategy uses this account right now."}
+        <span key="active" className="db-muted">
+          {active.length > 0
+            ? `${count} can enter here again: ${names}.`
+            : "No active strategy uses this account right now."}
         </span>,
       ],
       confirm: "Turn on orders",
@@ -147,10 +150,10 @@ function ordersSpec(account: MonitorAccount, strategies: MonitorStrategy[]): Con
         <strong>{account.label}</strong> stays logged in, but every order for it is refused until you turn orders on
         again.
       </>,
-      <span key="running" className="db-muted">
-        {running.length > 0
-          ? `${plural(running.length, "running strategy", "running strategies")} can't place orders here meanwhile: ${running.join(", ")}.`
-          : "No running strategy uses this account right now."}
+      <span key="active" className="db-muted">
+        {active.length > 0
+          ? `${count} can't place orders here meanwhile: ${names}.`
+          : "No active strategy uses this account right now."}
       </span>,
     ],
     confirm: "Turn off orders",
@@ -236,11 +239,33 @@ function squareoffSpec(account: MonitorAccount, strategies: MonitorStrategy[]): 
   };
 }
 
-export function runningOn(account: MonitorAccount, strategies: MonitorStrategy[]): MonitorStrategy[] {
-  return strategies.filter(
-    (strategy) =>
-      strategy.running &&
-      strategy.accounts.some((link) => link.account_id === account.account_id && link.linked !== false && link.enabled),
+function ActivityStats({ activity, compact = false }: { activity: Activity; compact?: boolean }) {
+  const { running, waiting } = activity;
+  const more = compact && running.length > 0 && waiting.length > 0;
+  const runningTitle = running.map((strategy) => strategy.name).join("\n") || "No strategy is trading right now";
+  return (
+    <>
+      {(!compact || running.length > 0 || waiting.length === 0) && (
+        <div title={more ? `${runningTitle}\n\nWaiting:\n${waitingTitle(waiting)}` : runningTitle}>
+          <dt>Running</dt>
+          <dd>
+            {running.length}
+            {more && (
+              <small className="db-waiting-count" aria-label={`${waiting.length} waiting`}>
+                {" "}
+                +{waiting.length}
+              </small>
+            )}
+          </dd>
+        </div>
+      )}
+      {waiting.length > 0 && !more && (
+        <div title={waitingTitle(waiting)}>
+          <dt>Waiting</dt>
+          <dd>{waiting.length}</dd>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -292,7 +317,7 @@ function AccountCard({
 }) {
   const paper = account.mode === "paper";
   const money = fundsView(funds);
-  const running = runningOn(account, strategies);
+  const activity = activityOf(activeOn(account.account_id, strategies));
   const fullName = account.broker_name !== account.label ? `${account.label} · ${account.broker_name}` : account.label;
   return (
     <article
@@ -373,10 +398,7 @@ function AccountCard({
           <dt>Open legs</dt>
           <dd>{account.open_legs}</dd>
         </div>
-        <div title={running.map((strategy) => strategy.name).join("\n") || "No strategy running here"}>
-          <dt>Running</dt>
-          <dd>{running.length}</dd>
-        </div>
+        <ActivityStats activity={activity} compact={!paper} />
         {!paper && (
           <div title={money.availableTitle ?? undefined}>
             <dt>Available</dt>
@@ -461,7 +483,7 @@ function TotalCard({
 }) {
   const live = accounts.filter((account) => account.mode === "live");
   const openLegs = live.reduce((sum, account) => sum + account.open_legs, 0);
-  const running = strategies.filter((strategy) => strategy.running && strategy.mode === "live").length;
+  const activity = activityOf(strategies.filter((strategy) => strategy.running && strategy.mode === "live"));
   const loggedIn = live.filter((account) => account.logged_in).length;
   const delta = useDeltaView();
   const entries = moneyEntries(mergedMoney(money, delta)).map(
@@ -515,10 +537,7 @@ function TotalCard({
           <dt>Open legs</dt>
           <dd>{openLegs}</dd>
         </div>
-        <div>
-          <dt>Running</dt>
-          <dd>{running}</dd>
-        </div>
+        <ActivityStats activity={activity} />
         <div>
           <dt>Logged in</dt>
           <dd>
@@ -579,6 +598,7 @@ export function Accounts({
           {sorted.length > 0 && (
             <AccountFinder
               accounts={sorted}
+              strategies={strategies}
               pinned={pinned}
               selected={selected}
               onTogglePin={toggle}

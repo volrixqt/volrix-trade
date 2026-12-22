@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import type { MonitorAccount } from "@/lib/api";
+import type { MonitorAccount, MonitorStrategy } from "@/lib/api";
 import { formatMoney } from "@/lib/monitor";
 
 import { BrokerMark } from "./broker-mark";
 import { MoneyList, plural } from "./dashboard-kit";
 import { PinIcon, SearchIcon } from "./icons";
+import { activeOn, activityOf } from "./strategy-status";
 
 function matches(account: MonitorAccount, words: string[]): boolean {
   const text = [
@@ -24,12 +25,14 @@ function matches(account: MonitorAccount, words: string[]): boolean {
 
 export function AccountFinder({
   accounts,
+  strategies,
   pinned,
   selected,
   onTogglePin,
   onPick,
 }: {
   accounts: MonitorAccount[];
+  strategies: MonitorStrategy[];
   pinned: number[];
   selected: number | null;
   onTogglePin: (accountId: number) => void;
@@ -132,10 +135,12 @@ export function AccountFinder({
               {rows.map((account, index) => {
                 const paper = account.mode === "paper";
                 const isPinned = pinned.includes(account.account_id);
+                const { running, waiting } = activityOf(activeOn(account.account_id, strategies));
                 const detail = [
                   paper ? "Paper" : account.broker_name !== account.label ? account.broker_name : null,
                   account.open_legs ? plural(account.open_legs, "open leg") : null,
-                  account.running_strategies ? `${account.running_strategies} running` : null,
+                  running.length ? `${running.length} running` : null,
+                  waiting.length ? `${waiting.length} waiting` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");

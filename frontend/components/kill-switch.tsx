@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 
 import { api, toApiError } from "@/lib/api";
+import { useMonitor } from "@/lib/monitor";
 
 import { ConnDialog } from "./conn-dialog";
+import { activeOn, activeText, activityOf } from "./strategy-status";
 import { Button, Notice } from "./ui";
 
 type Action = "stop" | "stop_squareoff";
@@ -103,6 +105,7 @@ export function KillSwitchButton() {
 }
 
 export function KillSwitchDialog({ onClose, initial }: { onClose: () => void; initial?: number[] }) {
+  const { data: monitor } = useMonitor();
   const [step, setStep] = useState<"choose" | "review" | "done">("choose");
   const [action, setAction] = useState<Action>("stop_squareoff");
   const [accounts, setAccounts] = useState<KillAccount[] | null>(null);
@@ -240,7 +243,11 @@ export function KillSwitchDialog({ onClose, initial }: { onClose: () => void; in
                         {account.disabled && <span className="ks-flag">disabled</span>}
                       </span>
                       <span className="ks-account-counts muted">
-                        {plural(account.running_strategies, "running strategy", "running strategies")} ·{" "}
+                        {activeText(
+                          account.running_strategies,
+                          activityOf(activeOn(account.account_id, monitor?.strategies ?? [])),
+                        )}{" "}
+                        ·{" "}
                         {plural(account.open_legs, "open leg")}
                       </span>
                     </label>
