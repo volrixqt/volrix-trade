@@ -49,8 +49,8 @@ Resources:
           apt-get -o Acquire::Retries=5 update
           apt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=120 install -y ca-certificates curl
         fi
-        curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/volrixqt/volrix-trade/v0.1.0/deploy/cloud-init.sh -o volrix-init.sh
-        echo 'df2a212dab528d7015e3cd911c6251c96ca442459ebbc60ce70c67848495ee5e  volrix-init.sh' | sha256sum -c -
+        curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/volrixqt/volrix-trade/v0.1.1/deploy/cloud-init.sh -o volrix-init.sh
+        echo '959cbd0a8aa81f9463acb52c979ade544c0b43e8f900c62fe62839195feb83d5  volrix-init.sh' | sha256sum -c -
         bash volrix-init.sh '${Domain}'
   Address:
     Type: AWS::Lightsail::StaticIp

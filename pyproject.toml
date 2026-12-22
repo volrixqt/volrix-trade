@@ -1,6 +1,6 @@
 [project]
 name = "volrix-trade"
-version = "0.1.0"
+version = "0.1.1"
 description = "Self-hosted, single-user algorithmic trading app for Indian markets"
 requires-python = ">=3.13"
 license = "Apache-2.0"

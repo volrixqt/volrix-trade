@@ -528,7 +528,7 @@ class Link:
 
 
 class ChatRelay:
-    def __init__(self, app: Any, sessions: Any = SessionLocal, version: str = "0.1.0"):
+    def __init__(self, app: Any, sessions: Any = SessionLocal, version: str = "0.1.1"):
         self.app = app
         self.sessions = sessions
         self.version = version
@@ -707,5 +707,5 @@ class ChatRelay:
 def relay_of(app: Any) -> ChatRelay:
     found = getattr(app.state, "chat_relay", None)
     if found is None:
-        found = app.state.chat_relay = ChatRelay(app, version=getattr(app, "version", "0.1.0"))
+        found = app.state.chat_relay = ChatRelay(app, version=getattr(app, "version", "0.1.1"))
     return found

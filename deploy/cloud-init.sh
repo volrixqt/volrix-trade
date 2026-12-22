@@ -18,7 +18,7 @@ apt-get -o Acquire::Retries=5 update
 apt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=120 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 
-tag=v0.1.0
+tag=v0.1.1
 git clone --depth 1 --branch "$tag" https://github.com/volrixqt/volrix-trade.git /opt/volrix-trade
 cd /opt/volrix-trade
 test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$tag^{commit}")"

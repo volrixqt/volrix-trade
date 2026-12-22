@@ -205,7 +205,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Volrix Trade",
-    version=(software_service.VERSION or "0.1.0").removeprefix("v"),
+    version=(software_service.VERSION or "0.1.1").removeprefix("v"),
     docs_url=None,
     redoc_url=None,
     openapi_url=None,

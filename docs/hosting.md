@@ -28,7 +28,7 @@ before deploying. Taxes, backups, disk operations and additional network traffic
 ## Deploy from the provider console
 
 The [first-boot script](../deploy/cloud-init.sh) installs Docker and Volrix on a **new Ubuntu
-24.04 LTS x86-64 server**. It downloads the public `v0.1.0` tag from `volrixqt/volrix-trade`.
+24.04 LTS x86-64 server**. It downloads the public `v0.1.1` tag from `volrixqt/volrix-trade`.
 Until that release is public, use [manual setup](#manual-setup).
 
 1. Open the script on GitHub and choose **Copy raw file**. Include the first line, `#!/bin/bash`.
@@ -146,7 +146,7 @@ linode-cli linodes create --label volrix --region in-bom-2 --type g6-standard-4 
 
 The [Deploy to Azure button](../README.md#run-it-on-a-server) opens a
 [deployment form](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deploy-to-azure-button).
-It requires a public `volrixqt/volrix-trade` repository with the `v0.1.0` tag. Until publication,
+It requires a public `volrixqt/volrix-trade` repository with the `v0.1.1` tag. Until publication,
 use the [manual setup](#manual-setup) with a checkout you can access.
 
 1. Sign in to Azure, select a subscription and create a **new, empty resource group** for the
