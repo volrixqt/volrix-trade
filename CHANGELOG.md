@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased (v0.1.0)
+## Unreleased
+
+## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23
+
+### Changed
+
+- The dashboard counts strategies waiting for their market or done for the day as **Waiting** instead of
+  **Running**. The account cards, the line above them, the account search and the top bar all show the split.
+- The kill switch, **Pause entries** and the dialogs that turn an account's orders on or off count both as active.
+- The README leads with the install commands and adds screenshots and an architecture diagram.
+
+There are no database migrations or changed defaults. Volrix restarts during the update, so update outside
+trading hours.
+
+## [0.1.0](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.0) - 2026-12-21
 
 First public release.
 

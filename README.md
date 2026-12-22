@@ -111,7 +111,7 @@ Volrix Trade runs as a set of Docker containers on your machine. Your broker key
 A small server is enough to start: **2 vCPUs, 8 GB RAM, 128 GB SSD and a static IPv4 address** (most Indian brokers require a registered static IP for orders).
 
 - **AWS Lightsail, Linode or DigitalOcean:** paste [`deploy/cloud-init.sh`](deploy/cloud-init.sh) into the launch script field of an Ubuntu 24.04 server. On AWS you can also use [`deploy/lightsail.yaml`](deploy/lightsail.yaml).
-- **Azure:** [![Deploy to Azure](https://img.shields.io/badge/Deploy-Azure-0078D4)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fvolrixqt%2Fvolrix-trade%2Fv0.1.0%2Fdeploy%2Fazuredeploy.json)
+- **Azure:** [![Deploy to Azure](https://img.shields.io/badge/Deploy-Azure-0078D4)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fvolrixqt%2Fvolrix-trade%2Fv0.1.1%2Fdeploy%2Fazuredeploy.json)
 
 The [hosting guide](docs/hosting.md) covers sizing, firewalls, HTTPS and manual setup.
 
