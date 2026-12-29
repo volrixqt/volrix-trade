@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useState } from "react";
 import { ApiError, api, type Account, type Broker } from "@/lib/api";
 
 import { BrokerMark } from "./broker-mark";
+import { CodeLogin } from "./login-method";
 import { Button, StatusPill, type Tone } from "./ui";
 
 const POLL_MS = 3000;
@@ -29,14 +30,16 @@ export function OnboardingAccount({
   const pasteId = useId();
   const [busy, setBusy] = useState<"login" | "paste" | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [coding, setCoding] = useState(false);
   const [pasted, setPasted] = useState("");
   const [pasteError, setPasteError] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | null>(null);
 
   const active = account.session.status === "active";
   const simulated = broker?.simulated ?? false;
-  const redirectLogin = broker?.redirect_login ?? true;
-  const automatic = account.auto_login_enabled || !redirectLogin;
+  const redirectLogin = account.redirect_login;
+  const codeLogin = account.code_login;
+  const automatic = account.auto_login_enabled || !(redirectLogin || codeLogin);
   const brokerName = account.broker_name;
   const address = simulated ? "Simulated" : (account.static_ip?.exit_ip ?? account.server_ip ?? "");
   const error = failure ?? (!active ? account.last_error : null);
@@ -123,13 +126,13 @@ export function OnboardingAccount({
           <Button
             size="sm"
             variant="primary"
-            onClick={() => login()}
+            onClick={() => (codeLogin && !automatic ? setCoding(!coding) : void login())}
             busy={busy === "login"}
             busyLabel={automatic ? "Logging in…" : "Opening…"}
             disabled={busy !== null}
             aria-label={`Log in to ${brokerName}`}
           >
-            {waiting ? "Open again ↗" : automatic ? "Log in" : "Log in ↗"}
+            {waiting ? "Open again ↗" : automatic || codeLogin ? "Log in" : "Log in ↗"}
           </Button>
         )}
       </span>
@@ -141,6 +144,23 @@ export function OnboardingAccount({
               Log in on {brokerName} ↗
             </Button>
           )}
+          {automatic && codeLogin && !coding && (
+            <Button size="sm" variant="ghost" onClick={() => setCoding(true)} disabled={busy !== null}>
+              Log in with a code
+            </Button>
+          )}
+        </div>
+      )}
+      {coding && !active && (
+        <div className="account-row-note">
+          <CodeLogin
+            account={account}
+            onDone={(updated) => {
+              setCoding(false);
+              setFailure(null);
+              onChange(updated);
+            }}
+          />
         </div>
       )}
       {waiting && !active && (

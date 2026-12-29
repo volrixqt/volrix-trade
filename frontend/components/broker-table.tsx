@@ -44,12 +44,13 @@ function until(value: string | null) {
   return /^(Today|Tomorrow|Yesterday) /.test(moment) ? moment[0].toLowerCase() + moment.slice(1) : moment;
 }
 
-export type LoginWay = { auto: boolean; redirect: boolean; simulated: boolean };
+export type LoginWay = { auto: boolean; redirect: boolean; code: boolean; simulated: boolean };
 
 export function loginWay(account: Account, broker: Broker | undefined): LoginWay {
   const simulated = broker?.simulated ?? false;
-  const redirect = !simulated && (broker?.redirect_login ?? true);
-  return { simulated, redirect, auto: !simulated && (account.auto_login_enabled || !redirect) };
+  const redirect = !simulated && account.redirect_login;
+  const code = !simulated && account.code_login;
+  return { simulated, redirect, code, auto: !simulated && (account.auto_login_enabled || !(redirect || code)) };
 }
 
 export type RowActions = {
@@ -73,7 +74,9 @@ function sessionText(account: Account, way: LoginWay): { tone: Tone; label: stri
       ? `Auto ${account.auto_login_time}`
       : way.redirect
         ? "Broker page"
-        : "API key";
+        : way.code
+          ? "Code"
+          : "API key";
   switch (account.session.status) {
     case "active":
       return {
@@ -260,6 +263,7 @@ export function BrokerRow({
       hidden: !way.redirect,
       disabled: working,
     },
+    { label: "Log in with a code", onSelect: actions.openDetail, hidden: !way.code, disabled: working },
     { label: "Check session", onSelect: actions.checkSession, hidden: !active, disabled: working },
     { label: "Log out", onSelect: actions.logout, hidden: !active || way.simulated, disabled: working },
     {
@@ -291,7 +295,13 @@ export function BrokerRow({
         busy={logging}
         busyLabel="Logging in…"
         disabled={working}
-        title={way.auto ? "Logs in automatically with the saved details" : `Opens ${brokerName}'s login page`}
+        title={
+          way.auto
+            ? "Logs in automatically with the saved details"
+            : way.code
+              ? "Asks for your password and a verification code"
+              : `Opens ${brokerName}'s login page`
+        }
       >
         Log in
       </Button>

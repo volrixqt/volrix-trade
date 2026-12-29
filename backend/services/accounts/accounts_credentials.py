@@ -1,12 +1,13 @@
 import re
 import time
+from uuid import uuid4
 
 from fastapi import HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brokers import BROKERS
 from brokers.kotak import api as kotak_api
-from brokers.shared.base import BrokerSpec, is_valid_totp_secret
+from brokers.shared.base import BrokerSpec, LoginMethod, is_valid_totp_secret
 
 from ...database import accounts as queries
 from ...database.session import Db
@@ -18,7 +19,11 @@ from .accounts_sessions import get_account
 
 
 def _merge_credentials(
-    spec: BrokerSpec, saved: dict[str, str], submitted: dict[str, str], auto_login: bool
+    spec: BrokerSpec,
+    saved: dict[str, str],
+    submitted: dict[str, str],
+    auto_login: bool,
+    method: LoginMethod | None = None,
 ) -> tuple[dict[str, str], bool]:
     fields = {field.key: field for field in spec.fields}
     errors: dict[str, str] = {}
@@ -31,13 +36,21 @@ def _merge_credentials(
         value = value.strip()
         if key in fields and value:
             merged[key] = value
-    if not auto_login:
-        for field in spec.fields:
-            if field.group == "auto_login":
-                merged.pop(field.key, None)
+    always = set(method.fields) if method else {field.key for field in spec.fields if field.group == "app"}
+    for field in spec.fields:
+        if field.key not in always and (field.group == "app" or not auto_login):
+            merged.pop(field.key, None)
+    for other in spec.login_methods:
+        if other.device_field and other != method:
+            merged.pop(other.device_field, None)
+    if method:
+        merged.update(method.fixed)
+        if method.device_field:
+            merged.setdefault(method.device_field, str(uuid4()))
 
     for field in spec.fields:
-        if (field.group == "app" or auto_login) and not merged.get(field.key):
+        wanted = field.key in always or (field.group == "auto_login" and auto_login)
+        if wanted and not merged.get(field.key):
             errors.setdefault(f"credentials.{field.key}", f"Enter the {field.label.lower()}.")
     if merged.get("totp_secret") and not is_valid_totp_secret(merged["totp_secret"]):
         errors.setdefault(
@@ -109,7 +122,7 @@ def _merge_credentials(
     if errors:
         raise FieldErrors(errors)
 
-    app_keys = [field.key for field in spec.fields if field.group == "app"]
+    app_keys = {field.key for field in spec.fields if field.group == "app"} | always
     app_changed = any(merged.get(key) != saved.get(key) for key in app_keys)
     return merged, app_changed
 
@@ -148,6 +161,8 @@ async def _ensure_not_duplicate(
     name = BROKERS[broker].spec.name
     app_field, login_field = APP_KEY_FIELD.get(broker), LOGIN_ID_FIELD.get(broker)
     app_key = credentials.get(app_field or "", "")
+    if any(app_key in method.fixed.values() for method in BROKERS[broker].spec.login_methods):
+        app_key = ""
     login = (login_id or credentials.get(login_field or "", "") or "").upper()
     others = await queries.other_accounts_of(db, broker, account_id or 0)
     for other in others:

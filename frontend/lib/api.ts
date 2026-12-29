@@ -27,6 +27,23 @@ export type BrokerField = {
   placeholder: string;
 };
 
+export type LoginMethod = {
+  id: string;
+  name: string;
+  summary: string;
+  console_help: string;
+  auto_login_help: string;
+  fields: string[];
+  redirect_login: boolean;
+  code_login: boolean;
+};
+
+export type CodeChallenge = {
+  request_id: string;
+  method: string;
+  methods: { id: string; label: string; hint: string; sent: boolean }[];
+};
+
 export type Broker = {
   id: string;
   name: string;
@@ -41,6 +58,7 @@ export type Broker = {
   default_test_symbol: string;
   simulated: boolean;
   stream: BrokerStream | null;
+  login_methods: LoginMethod[];
 };
 
 export type BrokerStream = {
@@ -112,6 +130,9 @@ export type Account = {
   static_ip_id: number | null;
   static_ip: StaticIpBrief | null;
   server_ip: string | null;
+  login_method: string | null;
+  redirect_login: boolean;
+  code_login: boolean;
   auto_login_enabled: boolean;
   auto_login_time: string;
   scheduled_login: ScheduledLogin;

@@ -116,6 +116,7 @@ test_*.py
 !/tests/
 /tests/*
 !/tests/test_installer.py
+!/tests/test_kite_cli_login.py
 !/tests/test_migrations.py
 !/tests/test_public.py
 !/tests/test_release.py

@@ -200,6 +200,7 @@ export function AccountList() {
   function login(account: Account) {
     const way = loginWay(account, brokerOf(account));
     if (way.auto) void autoLogin(account);
+    else if (way.code) setQuery({ account: String(account.id) });
     else if (way.redirect) void redirectLogin(account);
   }
 
@@ -217,7 +218,9 @@ export function AccountList() {
     for (const row of manual) {
       setRow<RowNote>(setNotes, row.id, {
         tone: "warning",
-        text: `${row.broker_name} needs its own login page: use Log in on this row.`,
+        text: row.code_login
+          ? "This account needs a verification code: use Log in on this row."
+          : `${row.broker_name} needs its own login page: use Log in on this row.`,
       });
     }
     const results = await Promise.all(automatic.map((row) => autoLogin(row)));
@@ -229,7 +232,7 @@ export function AccountList() {
     if (failed > 0) parts.push(`${failed} failed; see the row${failed === 1 ? "" : "s"} below.`);
     if (manual.length > 0)
       parts.push(
-        `${manual.map((row) => row.label).join(", ")} ${manual.length === 1 ? "needs" : "need"} a login on the broker's page.`,
+        `${manual.map((row) => row.label).join(", ")} ${manual.length === 1 ? "needs" : "need"} a login from ${manual.length === 1 ? "its row" : "their rows"}.`,
       );
     setBanner({
       tone: failed > 0 ? "danger" : manual.length > 0 ? "warning" : "success",

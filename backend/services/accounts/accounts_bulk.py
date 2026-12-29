@@ -34,7 +34,9 @@ def _skip(action: str, account: BrokerAccount) -> str | None:
             return "Already logged in."
         if disabled:
             return "Orders are off for this account; enable it first."
-        if spec and spec.redirect_login and not account.auto_login_enabled:
+        if spec and accounts_sessions.code_login(account) and not account.auto_login_enabled:
+            return "Needs a verification code: log in from the account's page."
+        if spec and accounts_sessions.redirect_login(account) and not account.auto_login_enabled:
             return "Needs a login on the broker's page (start_broker_login, or Log in on its row)."
         return None
     if action in ("check_session", "logout"):

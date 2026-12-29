@@ -13,7 +13,7 @@ from ...schemas.accounts import AccountOut, ScheduledLoginOut, SessionOut
 from ..access.crypto import VaultError
 from .accounts_clients import AppSource, redirect_url, vault
 from .accounts_schedule import login_calendar, login_schedule
-from .accounts_sessions import account_disabled
+from .accounts_sessions import account_disabled, code_login, login_method, redirect_login
 from .network import detect_public_ip
 from .static_ips import brief
 
@@ -49,6 +49,7 @@ async def account_out(
     request: AppSource, account: BrokerAccount, db: AsyncSession, calendar: Calendar | None = None
 ) -> AccountOut:
     spec = BROKERS[account.broker].spec
+    method = login_method(account)
     credentials_error = None
     try:
         saved = vault(request).decrypt(account.credentials)
@@ -77,6 +78,9 @@ async def account_out(
         static_ip_id=account.static_ip_id,
         static_ip=brief(static_ip) if static_ip is not None else None,
         server_ip=None if static_ip is not None else server_ip,
+        login_method=method.id if method else None,
+        redirect_login=redirect_login(account),
+        code_login=code_login(account),
         auto_login_enabled=account.auto_login_enabled,
         auto_login_time=format_time(schedule.at),
         scheduled_login=ScheduledLoginOut(

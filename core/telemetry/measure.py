@@ -37,6 +37,7 @@ METHODS = {
     "candles": "history",
     "auto_login": "login",
     "complete_login": "login",
+    "finish_code_login": "login",
     "renew_session": "login",
     "verify": "other",
     "leverage": "other",

@@ -2,7 +2,7 @@ from fastapi import HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brokers import BROKERS
-from brokers.shared.base import BrokerSpec
+from brokers.shared.base import BrokerSpec, LoginMethod
 from brokers.shared.capabilities import OI_NO, OI_UNVERIFIED, OI_YES, STREAMS
 from core.scheduling.autologin import format_time, parse_login_time
 
@@ -18,6 +18,7 @@ from ...schemas.accounts import (
     BrokerFieldOut,
     BrokerOut,
     BrokerStreamOut,
+    LoginMethodOut,
 )
 from ..access.crypto import VaultError
 from ..updates import post_update
@@ -31,8 +32,10 @@ from .accounts_sessions import (
     account_disabled,
     clear_session,
     get_account,
+    login_method,
     open_session,
     set_disabled,
+    set_login_method,
 )
 from .usage import FORCED, account_use, change_warning, delete_refusal, disable_refusal
 
@@ -79,6 +82,9 @@ async def list_brokers() -> list[BrokerOut]:
             default_test_symbol=spec.default_test_symbol,
             simulated=spec.simulated,
             stream=_stream_out(spec.id),
+            login_methods=[
+                LoginMethodOut.model_validate(method, from_attributes=True) for method in spec.login_methods
+            ],
         )
         for spec in (broker.spec for broker in BROKERS.values())
     ]
@@ -99,6 +105,12 @@ async def _ensure_unique_label(db: AsyncSession, label: str, account_id: int | N
         raise FieldErrors({"label": "You already have an account with this name."})
 
 
+def _chosen_method(spec: BrokerSpec, method_id: str | None) -> LoginMethod | None:
+    if method_id is not None and method_id not in {method.id for method in spec.login_methods}:
+        raise FieldErrors({"login_method": f"{spec.name} doesn't have this login method."})
+    return spec.login_method(method_id)
+
+
 async def list_accounts(request: Request, db: Db) -> list[AccountOut]:
     accounts = (await queries.accounts_by_creation(db)).all()
     calendar = await login_calendar(db)
@@ -111,7 +123,8 @@ async def create_account(body: AccountCreate, request: Request, db: Db) -> Accou
         raise HTTPException(
             status.HTTP_409_CONFLICT, "There is already a Paper account; every paper trade runs on it."
         )
-    credentials, _ = _merge_credentials(spec, {}, body.credentials, body.auto_login_enabled)
+    method = _chosen_method(spec, body.login_method)
+    credentials, _ = _merge_credentials(spec, {}, body.credentials, body.auto_login_enabled, method)
     await _ensure_unique_label(db, body.label)
     await _ensure_not_duplicate(request, db, body.broker, credentials)
     await _ensure_static_ip(db, spec, body.static_ip_id)
@@ -126,6 +139,7 @@ async def create_account(body: AccountCreate, request: Request, db: Db) -> Accou
         created_at=now,
         updated_at=now,
     )
+    set_login_method(account, method)
     if spec.simulated:
         open_session(request, account, await broker_client(request, body.broker).auto_login(credentials), now)
     queries.add_account(db, account)
@@ -146,7 +160,8 @@ async def update_account(account_id: int, body: AccountUpdate, request: Request,
         saved = vault(request).decrypt(account.credentials)
     except VaultError:
         saved = {}
-    credentials, app_changed = _merge_credentials(spec, saved, body.credentials, auto_login)
+    method = login_method(account) if body.login_method is None else _chosen_method(spec, body.login_method)
+    credentials, app_changed = _merge_credentials(spec, saved, body.credentials, auto_login, method)
     await _ensure_not_duplicate(request, db, account.broker, credentials, account.id)
     changes = []
     if app_changed and account.session:
@@ -163,6 +178,9 @@ async def update_account(account_id: int, body: AccountUpdate, request: Request,
         await _ensure_static_ip(db, spec, body.static_ip_id)
         account.static_ip_id = body.static_ip_id
     account.auto_login_enabled = auto_login
+    if method != login_method(account):
+        set_login_method(account, method)
+        await queries.delete_login_states_of(db, account.id)
     if body.auto_login_time is not None:
         account.auto_login_time = body.auto_login_time
     account.credentials = vault(request).encrypt(credentials)

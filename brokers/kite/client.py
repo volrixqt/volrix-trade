@@ -14,7 +14,9 @@ from ..shared.base import (
     BrokerError,
     BrokerSpec,
     BrokerUnreachable,
+    CodeChallenge,
     CredentialField,
+    LoginMethod,
     OrderResult,
     OrderState,
     PermissionDenied,
@@ -43,7 +45,7 @@ from ..shared.history import (
     wants_oi,
 )
 from ..shared.quotes import Pacer, QuoteItem, paced_prices, positive
-from . import history
+from . import cli_login, history
 
 API = os.environ.get("KITE_API_URL") or "https://api.kite.trade"
 WEB = (os.environ.get("KITE_WEB_URL") or "https://kite.zerodha.com").rstrip("/")
@@ -55,6 +57,13 @@ FINAL_STATES: dict[str, OrderState] = {
     "CANCELLED": "cancelled",
     "REJECTED": "rejected",
 }
+
+CONNECT_HELP = "Create an app in the Kite Connect developer console to get the API key and secret."
+CONNECT_AUTO_HELP = (
+    "Volrix signs in to Kite with your user ID, password and TOTP key, the same steps as the "
+    "Kite login page. Approve the app once with a manual login first. Zerodha can change its "
+    "login page; if automatic login stops working, log in manually."
+)
 
 
 class Kite:
@@ -74,14 +83,21 @@ class Kite:
             ),
         ),
         console_url="https://developers.kite.trade/apps",
-        console_help="Create an app in the Kite Connect developer console to get the API key and secret.",
+        console_help=CONNECT_HELP,
         redirect_help="Set this as the Redirect URL of your Kite Connect app.",
-        auto_login_help=(
-            "Volrix signs in to Kite with your user ID, password and TOTP key, the same steps as the "
-            "Kite login page. Approve the app once with a manual login first. Zerodha can change its "
-            "login page; if automatic login stops working, log in manually."
-        ),
+        auto_login_help=CONNECT_AUTO_HELP,
         default_test_symbol="IDEA",
+        login_methods=(
+            LoginMethod(
+                id="connect",
+                name="Kite Connect app",
+                summary="Your own API key and secret from Zerodha's developer console.",
+                console_help=CONNECT_HELP,
+                auto_login_help=CONNECT_AUTO_HELP,
+                fields=("api_key", "api_secret"),
+            ),
+            cli_login.METHOD,
+        ),
     )
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None, route: Route | None = None):
@@ -104,8 +120,40 @@ class Kite:
         return await self._exchange(credentials, params["request_token"])
 
     async def auto_login(self, credentials: dict[str, str], redirect_url: str = "") -> Session:
+        if cli_login.uses_cli(credentials):
+            return await self._cli_auto_login(credentials)
         request_token = await self._web_login(credentials)
         return await self._exchange(credentials, request_token)
+
+    async def _cli_auto_login(self, credentials: dict[str, str]) -> Session:
+        if not credentials.get("password") or not credentials.get("totp_secret"):
+            raise BrokerError(
+                "Automatic login needs your Kite password and TOTP key. Add them with Edit details, or log "
+                "in with a code."
+            )
+        async with self._client() as client:
+            challenge = await cli_login.start(client, credentials)
+            if all(method.id != "totp" for method in challenge.methods):
+                raise BrokerError(
+                    "Kite didn't offer TOTP for this login. Turn on external TOTP in your Kite security "
+                    "settings, or log in with a code."
+                )
+            code = totp_now(credentials["totp_secret"])
+            return await cli_login.finish(client, credentials, challenge.request_id, "totp", code)
+
+    async def start_code_login(self, credentials: dict[str, str]) -> CodeChallenge:
+        async with self._client() as client:
+            return await cli_login.start(client, credentials)
+
+    async def send_login_code(self, credentials: dict[str, str], request_id: str) -> None:
+        async with self._client() as client:
+            await cli_login.send_code(client, credentials, request_id)
+
+    async def finish_code_login(
+        self, credentials: dict[str, str], request_id: str, method: str, code: str
+    ) -> Session:
+        async with self._client() as client:
+            return await cli_login.finish(client, credentials, request_id, method, code)
 
     async def _exchange(self, credentials: dict[str, str], request_token: str) -> Session:
         checksum = hashlib.sha256(
@@ -177,12 +225,12 @@ class Kite:
 
     async def verify(self, credentials: dict[str, str], session: Session) -> dict[str, str | None]:
         async with self._client() as client:
-            data = await _call(client, "GET", "/user/profile", headers=_auth(credentials, session))
+            data = await _call(client, "GET", "/user/profile", **_access(credentials, session))
         return {"client_id": data.get("user_id"), "user_name": data.get("user_name")}
 
     async def funds(self, credentials: dict[str, str], session: Session) -> Funds:
         async with self._client() as client:
-            data = await _call(client, "GET", "/user/margins", headers=_auth(credentials, session))
+            data = await _call(client, "GET", "/user/margins", **_access(credentials, session))
         rows = []
         for key, label in (("equity", EQUITY), ("commodity", COMMODITY)):
             segment = section(section(data).get(key))
@@ -207,7 +255,7 @@ class Kite:
         async with self._client() as client:
             try:
                 data, answer = await _answer(
-                    client, "GET", "/quote/ltp", params={"i": key}, headers=_auth(credentials, session)
+                    client, "GET", "/quote/ltp", params={"i": key}, **_access(credentials, session)
                 )
             except _PermissionDenied:
                 return None
@@ -238,7 +286,7 @@ class Kite:
                     "GET",
                     "/quote/ltp",
                     params=[("i", name) for name in names],
-                    headers=_auth(credentials, session),
+                    **_access(credentials, session),
                 )
             except _PermissionDenied as exc:
                 raise PermissionDenied(
@@ -281,7 +329,7 @@ class Kite:
                         "GET",
                         f"/instruments/historical/{quote(item.token, safe='')}/{'day' if daily else 'minute'}",
                         params=history.params(first, last, oi, until if last == end else None),
-                        headers=_auth(credentials, session),
+                        **_access(credentials, session),
                     )
                 except _PermissionDenied as exc:
                     raise NoHistoryAccess(
@@ -301,7 +349,7 @@ class Kite:
                 client,
                 "POST",
                 f"/orders/{variety}",
-                headers=_auth(credentials, session),
+                **_access(credentials, session),
                 data={
                     "tradingsymbol": order.symbol,
                     "exchange": order.exchange,
@@ -327,7 +375,7 @@ class Kite:
     ) -> OrderResult:
         async with self._client() as client:
             rows = await _call(
-                client, "GET", f"/orders/{quote(order_id, safe='')}", headers=_auth(credentials, session)
+                client, "GET", f"/orders/{quote(order_id, safe='')}", **_access(credentials, session)
             )
         if not isinstance(rows, list) or not rows:
             return OrderResult(order_id, "pending", "SUBMITTED")
@@ -356,7 +404,7 @@ class Kite:
                 client,
                 "DELETE",
                 f"/orders/{variety}/{quote(order_id, safe='')}",
-                headers=_auth(credentials, session),
+                **_access(credentials, session),
             )
         return await self.order_status(credentials, session, order_id, after_market=after_market)
 
@@ -365,8 +413,12 @@ class _PermissionDenied(PermissionDenied):
     pass
 
 
-def _auth(credentials: dict[str, str], session: Session) -> dict[str, str]:
-    return {"Authorization": f"token {credentials['api_key']}:{session.access_token}"}
+def _access(credentials: dict[str, str], session: Session) -> dict[str, Any]:
+    """Where to send a logged-in request, and the headers that authorise it."""
+    auth = {"Authorization": f"token {credentials['api_key']}:{session.access_token}"}
+    if cli_login.uses_cli(credentials):
+        return {"api": cli_login.API, "headers": {**auth, **cli_login.headers(credentials)}}
+    return {"api": API, "headers": auth}
 
 
 async def _call(
@@ -374,11 +426,14 @@ async def _call(
     method: str,
     path: str,
     *,
+    api: str | None = None,
     headers: dict[str, str] | None = None,
     during_login: bool = False,
     **kwargs: Any,
 ) -> Any:
-    data, _ = await _answer(client, method, path, headers=headers, during_login=during_login, **kwargs)
+    data, _ = await _answer(
+        client, method, path, api=api, headers=headers, during_login=during_login, **kwargs
+    )
     return data
 
 
@@ -387,13 +442,14 @@ async def _answer(
     method: str,
     path: str,
     *,
+    api: str | None = None,
     headers: dict[str, str] | None = None,
     during_login: bool = False,
     **kwargs: Any,
 ) -> tuple[Any, Answer]:
     try:
         response = await client.request(
-            method, API + path, headers={"X-Kite-Version": "3", **(headers or {})}, **kwargs
+            method, (api or API) + path, headers={"X-Kite-Version": "3", **(headers or {})}, **kwargs
         )
     except httpx.TransportError as exc:
         raise transport_failure("Kite", exc) from None

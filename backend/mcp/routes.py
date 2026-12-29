@@ -55,7 +55,8 @@ ROUTES: list[Route] = [
         "create_account",
         "Add a broker account",
         "Add a broker account. credentials holds the fields list_brokers names for that broker; they pass through "
-        "this conversation, so offer the website for secrets.",
+        "this conversation, so offer the website for secrets. login_method picks one of the broker's login_methods; "
+        "one with code_login is logged in from the account's page on the website, or by automatic login.",
         "POST",
         "/api/accounts",
     ),

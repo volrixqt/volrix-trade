@@ -3,6 +3,7 @@ import hmac
 import re
 import secrets
 from datetime import timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException, Request, status
@@ -14,8 +15,17 @@ from brokers.arrow.client import redirect_checksum
 from ...database import accounts as queries
 from ...database.session import Db, utcnow
 from ...exceptions.errors import FieldErrors
-from ...models import BrokerLoginState
-from ...schemas.accounts import AccountOut, LoginCallback, LoginPaste, LoginUrl
+from ...models import BrokerAccount, BrokerLoginState
+from ...schemas.accounts import (
+    AccountOut,
+    CodeChallengeOut,
+    CodeLoginFinish,
+    CodeLoginSend,
+    CodeLoginStart,
+    LoginCallback,
+    LoginPaste,
+    LoginUrl,
+)
 from ...schemas.envelope import Envelope, ok
 from ..instruments.refresh import refresh_after_login
 from ..updates import post_update
@@ -27,8 +37,11 @@ from .accounts_schedule import ist_clock
 from .accounts_sessions import (
     account_changed,
     clear_session,
+    code_login,
     expire_session,
     get_account,
+    login_method,
+    redirect_login,
     require_session,
     session_secret,
     stored_session,
@@ -117,9 +130,20 @@ def require_redirect_login(broker: str) -> None:
         )
 
 
+def require_account_redirect(account: BrokerAccount) -> None:
+    require_redirect_login(account.broker)
+    method = login_method(account)
+    if method and not method.redirect_login:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This account logs in with {method.name}, which has no browser login. Log in with a code from "
+            "the account's page instead.",
+        )
+
+
 async def start_manual_login(account_id: int, request: Request, db: Db) -> Envelope[LoginUrl]:
     account = await get_account(db, account_id)
-    require_redirect_login(account.broker)
+    require_account_redirect(account)
     credentials = vault(request).decrypt(account.credentials)
     now = utcnow()
     state = secrets.token_urlsafe(24)
@@ -142,7 +166,11 @@ async def _proven_pending(
     proven = []
     for account_id, row in waiting.items():
         account = await queries.account_by_id(db, account_id)
-        if proof is not None and account is not None and proof(vault(request).decrypt(account.credentials), params):
+        if (
+            proof is not None
+            and account is not None
+            and proof(vault(request).decrypt(account.credentials), params)
+        ):
             proven.append(row)
     if len(proven) == 1:
         return proven[0]
@@ -171,6 +199,7 @@ async def finish_manual_login(body: LoginCallback, request: Request, db: Db) -> 
     account = await get_account(db, pending.account_id)
     if account.broker != body.broker:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This login came back from a different broker.")
+    require_account_redirect(account)
     async with _claim(request, account.id):
         if stateless:
             await queries.delete_login_states_of(db, account.id)
@@ -211,7 +240,7 @@ async def finish_pasted_login(
 ) -> Envelope[AccountOut]:
     async with _claim(request, account_id):
         account = await get_account(db, account_id)
-        require_redirect_login(account.broker)
+        require_account_redirect(account)
         params = _pasted_params(account.broker, body.url)
         if not any(params.get(key) for key in set(LOGIN_TOKEN_PARAM.values())):
             raise FieldErrors(
@@ -231,9 +260,48 @@ async def finish_pasted_login(
         return ok(await _save_login(request, db, account_id, call))
 
 
+async def _code_account(account_id: int, request: Request, db: AsyncSession) -> tuple[Any, dict[str, str]]:
+    account = await get_account(db, account_id)
+    if not code_login(account):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This account doesn't log in with a code.")
+    credentials = vault(request).decrypt(account.credentials)
+    broker = broker_client(request, account.broker, await account_route(request, db, account))
+    await db.commit()
+    return broker, credentials
+
+
+async def start_code_login(
+    account_id: int, body: CodeLoginStart, request: Request, db: Db
+) -> Envelope[CodeChallengeOut]:
+    broker, credentials = await _code_account(account_id, request, db)
+    password = body.password.strip() or credentials.get("password")
+    if not password:
+        raise FieldErrors({"password": "Enter your password."})
+    challenge = await broker.start_code_login({**credentials, "password": password})
+    return ok(CodeChallengeOut.model_validate(challenge, from_attributes=True))
+
+
+async def send_login_code(account_id: int, body: CodeLoginSend, request: Request, db: Db) -> Envelope[None]:
+    broker, credentials = await _code_account(account_id, request, db)
+    await broker.send_login_code(credentials, body.request_id)
+    return ok(None)
+
+
+async def finish_code_login(
+    account_id: int, body: CodeLoginFinish, request: Request, db: Db
+) -> Envelope[AccountOut]:
+    code = "".join(body.code.split())
+    if not code:
+        raise FieldErrors({"code": "Enter the verification code."})
+    async with _claim(request, account_id):
+        broker, credentials = await _code_account(account_id, request, db)
+        call = broker.finish_code_login(credentials, body.request_id, body.method, code)
+        return ok(await _save_login(request, db, account_id, call))
+
+
 async def run_auto_login(source: AppSource, db: AsyncSession, account_id: int) -> AccountOut:
     account = await get_account(db, account_id)
-    if not account.auto_login_enabled and BROKERS[account.broker].spec.redirect_login:
+    if not account.auto_login_enabled and (redirect_login(account) or code_login(account)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Turn on automatic login for this account first.")
     credentials = vault(source).decrypt(account.credentials)
     broker = broker_client(source, account.broker, await account_route(source, db, account))
