@@ -23,6 +23,7 @@ import { SessionPill } from "./account-status";
 import { BrokerMark } from "./broker-mark";
 import { CopyIcon } from "./connect-broker";
 import { ConfirmDialog, type ConfirmSpec } from "./dashboard-kit";
+import { CodeLogin } from "./login-method";
 import { staleFunds, useFunds, useShownFunds } from "./funds";
 import { SortHeader } from "./sortable";
 import { lastCheck, proxyTypeName, staticIpState } from "./static-ips";
@@ -61,6 +62,7 @@ export function AccountDetail({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [forcing, setForcing] = useState<ConfirmSpec | null>(null);
   const [loginStarted, setLoginStarted] = useState(false);
+  const [codeOpen, setCodeOpen] = useState<boolean | null>(null);
   const [pasted, setPasted] = useState("");
   const [pasteError, setPasteError] = useState<string | undefined>();
 
@@ -80,9 +82,11 @@ export function AccountDetail({
   const brokerName = current.broker_name;
   const active = current.session.status === "active";
   const brokerInfo = brokers.data.find((b) => b.id === current.broker);
-  const redirectLogin = brokerInfo?.redirect_login ?? true;
-  const canAutoLogin = current.auto_login_enabled || !redirectLogin;
+  const redirectLogin = current.redirect_login;
+  const codeLogin = current.code_login;
+  const canAutoLogin = current.auto_login_enabled || !(redirectLogin || codeLogin);
   const simulated = brokerInfo?.simulated ?? false;
+  const showCode = codeLogin && (codeOpen ?? (!active && !canAutoLogin));
 
   async function run(action: string, call: () => Promise<void>) {
     setBusy(action);
@@ -306,6 +310,16 @@ export function AccountDetail({
                     Log in on {brokerName} ↗
                   </Button>
                 )}
+                {codeLogin && !showCode && (
+                  <Button
+                    size="sm"
+                    variant={active || canAutoLogin ? "secondary" : "primary"}
+                    onClick={() => setCodeOpen(true)}
+                    disabled={busy !== null}
+                  >
+                    Log in with a code
+                  </Button>
+                )}
                 {active && (
                   <>
                     <Button
@@ -330,6 +344,19 @@ export function AccountDetail({
                   </>
                 )}
               </div>
+            )}
+            {showCode && (
+              <CodeLogin
+                account={current}
+                onDone={(updated) => {
+                  account.setData(updated);
+                  setCodeOpen(null);
+                  setMessage({
+                    tone: "success",
+                    text: `Logged in to ${brokerName}${updated.client_id ? ` as ${updated.client_id}` : ""}.`,
+                  });
+                }}
+              />
             )}
             {loginStarted && (
               <div className="account-row-note account-row-waiting">
@@ -380,7 +407,7 @@ export function AccountDetail({
                       </>
                     )}
                   </>
-                ) : redirectLogin ? (
+                ) : redirectLogin || codeLogin ? (
                   "Automatic login is off. Turn it on in Edit details."
                 ) : (
                   "Daily login is off. Turn it on in Edit details."

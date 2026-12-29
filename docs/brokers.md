@@ -13,7 +13,7 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
 
 | Broker | Login for orders | Live feed | Minute OI | Daily | MCX orders |
 | --- | --- | --- | --- | --- | --- |
-| Zerodha Kite | Browser or automatic | Recommended | Yes | Yes | Yes |
+| Zerodha Kite | Browser, kite-cli code or automatic | Recommended | Yes | Yes | Yes |
 | Angel One | Browser or automatic | Recommended | Yes | Yes | Yes |
 | FYERS | Browser or automatic | Recommended | Yes | Yes | Yes |
 | Upstox | Browser or automatic | Recommended | Yes | Yes | No |
@@ -24,6 +24,11 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
 | Nubra | API only | Backup | Yes | Yes | No |
 | Delta Exchange India | API key and secret | Recommended, public | Yes | No | — |
 
+- **Zerodha Kite** has two login methods. **Kite Connect app** uses your own API key and secret.
+  **kite-cli** signs in with your Kite user ID, password and a verification code through the API
+  of Zerodha's [kite-cli](https://github.com/zerodha/kite-cli), and needs no app. Volrix doesn't
+  save the password unless you turn on automatic login, which also needs external TOTP.
+  Sessions end around 06:00 IST with either method.
 - **FYERS** supplies historical OI. Volrix ignores OI from its live feed.
   Subscription capacity depends on the plan.
 - **Upstox** samples updates roughly once per second. **5paisa** stream limits are provisional.

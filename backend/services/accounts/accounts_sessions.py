@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brokers import BROKERS, Session
+from brokers.shared.base import LoginMethod
 from core.messaging.messaging import ACCOUNTS_UPDATED
 from core.scheduling.autologin import ist_date
 
@@ -76,6 +77,31 @@ def logged_in_today(account: BrokerAccount, now: datetime | None = None) -> bool
         and account.last_login_at is not None
         and ist_date(account.last_login_at) == ist_date(now)
     )
+
+
+LOGIN_METHOD_SETTING = "login_method"
+
+
+def login_method(account: BrokerAccount) -> LoginMethod | None:
+    return BROKERS[account.broker].spec.login_method((account.settings or {}).get(LOGIN_METHOD_SETTING))
+
+
+def set_login_method(account: BrokerAccount, method: LoginMethod | None) -> None:
+    default = BROKERS[account.broker].spec.login_method()
+    other = {k: v for k, v in (account.settings or {}).items() if k != LOGIN_METHOD_SETTING}
+    if method is not None and method != default:
+        other[LOGIN_METHOD_SETTING] = method.id
+    account.settings = other or None
+
+
+def redirect_login(account: BrokerAccount) -> bool:
+    method = login_method(account)
+    return method.redirect_login if method else BROKERS[account.broker].spec.redirect_login
+
+
+def code_login(account: BrokerAccount) -> bool:
+    method = login_method(account)
+    return bool(method and method.code_login)
 
 
 DISABLED_SETTING = "disabled"

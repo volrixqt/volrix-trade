@@ -6,6 +6,10 @@ from ..schemas.accounts import (
     AccountOut,
     AccountUpdate,
     BrokerOut,
+    CodeChallengeOut,
+    CodeLoginFinish,
+    CodeLoginSend,
+    CodeLoginStart,
     LeverageOut,
     LeverageUpdate,
     LoginCallback,
@@ -82,6 +86,25 @@ async def finish_pasted_login(
     account_id: int, body: LoginPaste, request: Request, db: Db
 ) -> Envelope[AccountOut]:
     return await accounts_login.finish_pasted_login(account_id, body, request, db)
+
+
+@router.post("/accounts/{account_id}/login/code/start")
+async def start_code_login(
+    account_id: int, body: CodeLoginStart, request: Request, db: Db
+) -> Envelope[CodeChallengeOut]:
+    return await accounts_login.start_code_login(account_id, body, request, db)
+
+
+@router.post("/accounts/{account_id}/login/code/send")
+async def send_login_code(account_id: int, body: CodeLoginSend, request: Request, db: Db) -> Envelope[None]:
+    return await accounts_login.send_login_code(account_id, body, request, db)
+
+
+@router.post("/accounts/{account_id}/login/code/finish")
+async def finish_code_login(
+    account_id: int, body: CodeLoginFinish, request: Request, db: Db
+) -> Envelope[AccountOut]:
+    return await accounts_login.finish_code_login(account_id, body, request, db)
 
 
 @router.post("/accounts/{account_id}/login/auto")

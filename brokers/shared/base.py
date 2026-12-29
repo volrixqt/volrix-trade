@@ -192,6 +192,37 @@ class CredentialField:
 
 
 @dataclass(frozen=True)
+class LoginMethod:
+    """One way to log in to a broker that offers several. The first one a broker lists is its default."""
+
+    id: str
+    name: str
+    summary: str
+    console_help: str
+    auto_login_help: str
+    fields: tuple[str, ...]
+    fixed: dict[str, str] = field(default_factory=dict)
+    device_field: str = ""
+    redirect_login: bool = True
+    code_login: bool = False
+
+
+@dataclass(frozen=True)
+class CodeMethod:
+    id: str
+    label: str
+    hint: str = ""
+    sent: bool = False
+
+
+@dataclass(frozen=True)
+class CodeChallenge:
+    request_id: str
+    method: str
+    methods: tuple[CodeMethod, ...]
+
+
+@dataclass(frozen=True)
 class BrokerSpec:
     id: str
     name: str
@@ -206,6 +237,11 @@ class BrokerSpec:
     redirect_login: bool = True
     test_orders: bool = True
     simulated: bool = False
+    login_methods: tuple[LoginMethod, ...] = ()
+
+    def login_method(self, method_id: str | None = None) -> LoginMethod | None:
+        found = next((method for method in self.login_methods if method.id == method_id), None)
+        return found or (self.login_methods[0] if self.login_methods else None)
 
 
 @dataclass(frozen=True)

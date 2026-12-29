@@ -10,6 +10,7 @@ import { LOGIN_TIMES } from "./account-form";
 import { BrokerMark } from "./broker-mark";
 import { CopyField } from "./copy-field";
 import { FormAlert } from "./form-alert";
+import { chosenMethod, LoginMethodPicker, methodFields } from "./login-method";
 import { proxyTypeName, StaticIpForm, staticIpState } from "./static-ips";
 import { TextField } from "./text-field";
 import { Button, StatusPill } from "./ui";
@@ -129,6 +130,7 @@ export function ConnectBroker({
   const [label, setLabel] = useState("");
   const [staticIpId, setStaticIpId] = useState<number | null>(defaultStaticIpId);
   const [addingIp, setAddingIp] = useState(false);
+  const [methodId, setMethodId] = useState<string | null>(null);
   const [autoLogin, setAutoLogin] = useState(false);
   const [loginTime, setLoginTime] = useState("08:30");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -138,14 +140,17 @@ export function ConnectBroker({
 
   const broker = brokers.find((item) => item.id === brokerId);
   if (!broker) return <FormAlert>No brokers are available.</FormAlert>;
-  const appFields = broker.fields.filter((field) => field.group === "app");
-  const autoFields = broker.fields.filter((field) => field.group === "auto_login");
+  const method = chosenMethod(broker, methodId);
+  const redirectLogin = method?.redirect_login ?? broker.redirect_login;
+  const codeLogin = method?.code_login ?? false;
+  const { app: appFields, auto: autoFields } = methodFields(broker, method);
   const chosenIp = staticIps.find((ip) => ip.id === staticIpId);
   const registerIp = chosenIp ? chosenIp.exit_ip : serverIp;
 
   function chooseBroker(id: string) {
     setPicked(true);
     setBrokerId(id);
+    setMethodId(null);
     setValues({});
     setErrors({});
     setFailure(null);
@@ -157,13 +162,14 @@ export function ConnectBroker({
     if (!broker) return;
     setFailure(null);
     const found: Errors = {};
-    for (const field of [...appFields, ...(autoLogin ? autoFields : [])]) {
+    const asked = [...appFields, ...(autoLogin ? autoFields : [])];
+    for (const field of asked) {
       if (!values[field.key]?.trim()) found[`credentials.${field.key}`] = `Enter the ${field.label.toLowerCase()}.`;
     }
     setErrors(found);
     if (Object.values(found).some(Boolean)) return;
     const credentials = Object.fromEntries(
-      broker.fields.filter((field) => values[field.key]?.trim()).map((field) => [field.key, values[field.key].trim()]),
+      asked.filter((field) => values[field.key]?.trim()).map((field) => [field.key, values[field.key].trim()]),
     );
     setSaving(true);
     try {
@@ -172,6 +178,7 @@ export function ConnectBroker({
           broker: broker.id,
           label: label.trim() || broker.name,
           static_ip_id: broker.simulated ? null : staticIpId,
+          login_method: method?.id ?? null,
           auto_login_enabled: autoLogin,
           auto_login_time: loginTime,
           credentials,
@@ -333,15 +340,25 @@ export function ConnectBroker({
               <section className="connect-section" aria-labelledby="connect-app-title">
                 <div className="connect-head">
                   <h2 id="connect-app-title" className="connect-title">
-                    {broker.redirect_login ? "API app" : "Login"}
+                    {redirectLogin ? "API app" : "Login"}
                   </h2>
-                  <a href={broker.console_url} target="_blank" rel="noreferrer" className="connect-link">
-                    Developer console ↗
-                  </a>
+                  {!codeLogin && (
+                    <a href={broker.console_url} target="_blank" rel="noreferrer" className="connect-link">
+                      Developer console ↗
+                    </a>
+                  )}
                 </div>
-                <p className="connect-help">{broker.console_help}</p>
+                <LoginMethodPicker
+                  broker={broker}
+                  method={method}
+                  onChange={(id) => {
+                    setMethodId(id);
+                    setErrors({});
+                  }}
+                />
+                <p className="connect-help">{method?.console_help ?? broker.console_help}</p>
                 <div className="connect-grid">{appFields.map(field)}</div>
-                {broker.redirect_login && (
+                {redirectLogin && (
                   <div className="field">
                     <span className="field-label">Redirect URL</span>
                     <CopyField value={broker.redirect_url} label="Redirect URL" />
@@ -431,7 +448,7 @@ export function ConnectBroker({
                 )}
                 {errors.static_ip_id && <p className="field-error">{errors.static_ip_id}</p>}
                 {chosenIp?.last_error && <p className="field-error">{chosenIp.last_error}</p>}
-                {registerIp && (
+                {registerIp && !codeLogin && (
                   <p className="connect-help">
                     Register <span className="mono">{registerIp}</span> as the static IP in your {broker.name} API app.
                   </p>
@@ -459,7 +476,7 @@ export function ConnectBroker({
               </div>
               <p className="connect-help">
                 {autoLogin
-                  ? broker.auto_login_help
+                  ? (method?.auto_login_help ?? broker.auto_login_help)
                   : `Volrix logs in to ${broker.name} for you every trading day, before the market opens.`}
               </p>
               {autoLogin && (

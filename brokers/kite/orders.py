@@ -40,7 +40,7 @@ from ..shared.orders import (
     to_int,
     to_price,
 )
-from .client import TIMEOUT, _answer, _auth, _call
+from .client import TIMEOUT, _access, _answer, _call
 
 ORDER_TYPE = {"MARKET": "MARKET", "LIMIT": "LIMIT", "SL": "SL", "SL_M": "SL-M"}
 PRODUCT = {"INTRADAY": "MIS", "DELIVERY": "CNC", "CARRYFORWARD": "NRML", "MTF": "MTF"}
@@ -60,6 +60,7 @@ STATUS = StatusMap(
         "AMO REQ RECEIVED": Status.PENDING,
         "AFTER MARKET ORDER REQ RECEIVED": Status.PENDING,
         "MODIFY AFTER MARKET ORDER REQ RECEIVED": Status.PENDING,
+        "MODIFY AMO REQ RECEIVED": Status.PENDING,
         "OPEN": Status.PENDING,
         "MODIFIED": Status.PENDING,
         "NOT MODIFIED": Status.PENDING,
@@ -68,6 +69,7 @@ STATUS = StatusMap(
         "COMPLETE": Status.EXECUTED,
         "CANCELLED": Status.CANCELLED,
         "CANCELLED AFTER MARKET ORDER": Status.CANCELLED,
+        "CANCELLED AMO": Status.CANCELLED,
         "LAPSED": Status.CANCELLED,
         "REJECTED": Status.REJECTED,
     },
@@ -219,7 +221,7 @@ class KiteOrders:
                     client,
                     "POST",
                     f"/orders/{variety(spec)}",
-                    headers=_auth(credentials, session),
+                    **_access(credentials, session),
                     data=request(spec),
                 )
             except (SessionExpired, RateLimited, BrokerUnreachable, RouteError):
@@ -233,17 +235,17 @@ class KiteOrders:
 
     async def order_book(self, credentials: dict[str, str], session: Session) -> list[BrokerOrder]:
         async with self._client() as client:
-            rows = await _call(client, "GET", "/orders", headers=_auth(credentials, session))
+            rows = await _call(client, "GET", "/orders", **_access(credentials, session))
         return [normalise(row) for row in rows or [] if isinstance(row, dict) and row.get("order_id")]
 
     async def trade_book(self, credentials: dict[str, str], session: Session) -> list[BrokerTrade]:
         async with self._client() as client:
-            rows = await _call(client, "GET", "/trades", headers=_auth(credentials, session))
+            rows = await _call(client, "GET", "/trades", **_access(credentials, session))
         return [normalise_trade(row) for row in rows or [] if isinstance(row, dict) and row.get("trade_id")]
 
     async def positions(self, credentials: dict[str, str], session: Session) -> list[BrokerPosition]:
         async with self._client() as client:
-            data = await _call(client, "GET", "/portfolio/positions", headers=_auth(credentials, session))
+            data = await _call(client, "GET", "/portfolio/positions", **_access(credentials, session))
         rows = data.get("net") if isinstance(data, dict) else None
         return [normalise_position(row) for row in rows or [] if isinstance(row, dict)]
 
@@ -260,7 +262,7 @@ class KiteOrders:
                 client,
                 "PUT",
                 f"/orders/{variety(spec)}/{quote(broker_order_id, safe='')}",
-                headers=_auth(credentials, session),
+                **_access(credentials, session),
                 data=modify_request(spec),
             )
 
@@ -277,5 +279,5 @@ class KiteOrders:
                 client,
                 "DELETE",
                 f"/orders/{variety(spec)}/{quote(broker_order_id, safe='')}",
-                headers=_auth(credentials, session),
+                **_access(credentials, session),
             )

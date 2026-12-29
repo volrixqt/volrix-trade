@@ -11,6 +11,7 @@ import { CopyField } from "./copy-field";
 import { ConfirmDialog, type ConfirmSpec } from "./dashboard-kit";
 import { FormAlert } from "./form-alert";
 import { IpChoice } from "./connect-broker";
+import { chosenMethod, LoginMethodPicker, methodFields } from "./login-method";
 import { joinNames, proxyTypeName, StaticIpForm, staticIpState } from "./static-ips";
 import { EyeButton, TextField } from "./text-field";
 import { Button, StatusPill, Switch } from "./ui";
@@ -35,6 +36,7 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
   const [label, setLabel] = useState(account?.label ?? brokers[0]?.name ?? "");
   const [staticIpId, setStaticIpId] = useState<number | null>(account?.static_ip_id ?? null);
   const [addingIp, setAddingIp] = useState(false);
+  const [methodId, setMethodId] = useState<string | null>(account?.login_method ?? null);
   const [autoLogin, setAutoLogin] = useState(account?.auto_login_enabled ?? false);
   const [loginTime, setLoginTime] = useState(account?.auto_login_time ?? "08:30");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -51,8 +53,10 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
 
   const broker = brokers.find((item) => item.id === brokerId);
   if (!broker) return <FormAlert>This broker isn&apos;t supported.</FormAlert>;
-  const appFields = broker.fields.filter((field) => field.group === "app");
-  const autoFields = broker.fields.filter((field) => field.group === "auto_login");
+  const method = chosenMethod(broker, methodId);
+  const redirectLogin = method?.redirect_login ?? broker.redirect_login;
+  const codeLogin = method?.code_login ?? false;
+  const { app: appFields, auto: autoFields } = methodFields(broker, method);
   const chosenIp = staticIps.data?.find((item) => item.id === staticIpId);
   const sharedWith = chosenIp?.accounts.filter((item) => item.id !== account?.id) ?? [];
   const registerIp = chosenIp ? chosenIp.exit_ip : (serverIp.data?.ip ?? null);
@@ -63,6 +67,7 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
 
   function chooseBroker(id: string) {
     setBrokerId(id);
+    setMethodId(null);
     setVisible({});
     setValues({});
     setErrors({});
@@ -89,10 +94,11 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
     const schedule = { auto_login_time: loginTime };
     const routeId = broker.simulated ? null : staticIpId;
     const credentials = Object.fromEntries(
-      broker.fields.filter((field) => values[field.key]?.trim()).map((field) => [field.key, values[field.key].trim()]),
+      required.filter((field) => values[field.key]?.trim()).map((field) => [field.key, values[field.key].trim()]),
     );
     setSaving(true);
-    const changes = { label, static_ip_id: routeId, auto_login_enabled: autoLogin, ...schedule, credentials };
+    const login_method = method?.id ?? null;
+    const changes = { label, static_ip_id: routeId, login_method, auto_login_enabled: autoLogin, ...schedule, credentials };
     try {
       const saved = account
         ? await api<Account>(`/accounts/${account.id}`, { method: "PATCH", body: changes })
@@ -101,6 +107,7 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
               broker: broker.id,
               label,
               static_ip_id: routeId,
+              login_method,
               auto_login_enabled: autoLogin,
               ...schedule,
               credentials,
@@ -258,15 +265,25 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
       ) : (
         <>
           <fieldset className="form-section">
-            <legend>{broker.redirect_login ? "API app" : "Login"}</legend>
+            <legend>{redirectLogin ? "API app" : "Login"}</legend>
+            <LoginMethodPicker
+              broker={broker}
+              method={method}
+              onChange={(id) => {
+                setMethodId(id);
+                setErrors({});
+              }}
+            />
             <p className="section-help">
-              {broker.console_help}{" "}
-              <a href={broker.console_url} target="_blank" rel="noreferrer">
-                Open developer console ↗
-              </a>
+              {method?.console_help ?? broker.console_help}{" "}
+              {!codeLogin && (
+                <a href={broker.console_url} target="_blank" rel="noreferrer">
+                  Open developer console ↗
+                </a>
+              )}
             </p>
             {appFields.length > 0 && <div className="conn-credentials">{appFields.map(field)}</div>}
-            {broker.redirect_login && (
+            {redirectLogin && (
               <div className="field">
                 <span className="field-label">Redirect URL</span>
                 <CopyField value={broker.redirect_url} label="Redirect URL" />
@@ -315,7 +332,7 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
             {errors.static_ip_id && <p className="field-error">{errors.static_ip_id}</p>}
             {staticIps.error && <p className="field-error">{staticIps.error.message}</p>}
             {chosenIp?.last_error && <p className="field-error">{chosenIp.last_error}</p>}
-            {registerIp && (
+            {registerIp && !codeLogin && (
               <p className="field-hint">
                 Register <span className="mono">{registerIp}</span> as the static IP in your {broker.name} API app.
               </p>
@@ -346,7 +363,7 @@ export function AccountForm({ brokers, account, onSaved, onCancel }: Props) {
               checked={autoLogin}
               onChange={setAutoLogin}
               label="Log in automatically"
-              description={broker.auto_login_help}
+              description={method?.auto_login_help ?? broker.auto_login_help}
             />
             {autoLogin && (
               <div className="nested-fields">

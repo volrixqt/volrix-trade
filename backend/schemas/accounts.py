@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from brokers import BROKERS
 from core.scheduling.autologin import format_time, parse_login_time
@@ -31,6 +31,9 @@ class AccountOut(BaseModel):
     static_ip_id: int | None
     static_ip: StaticIpBrief | None
     server_ip: str | None
+    login_method: str | None
+    redirect_login: bool
+    code_login: bool
     auto_login_enabled: bool
     auto_login_time: str
     scheduled_login: ScheduledLoginOut
@@ -68,6 +71,17 @@ class BrokerStreamOut(BaseModel):
     mcx: bool
 
 
+class LoginMethodOut(BaseModel):
+    id: str
+    name: str
+    summary: str
+    console_help: str
+    auto_login_help: str
+    fields: list[str]
+    redirect_login: bool
+    code_login: bool
+
+
 class BrokerOut(BaseModel):
     id: str
     name: str
@@ -82,6 +96,7 @@ class BrokerOut(BaseModel):
     default_test_symbol: str
     simulated: bool
     stream: BrokerStreamOut | None = None
+    login_methods: list[LoginMethodOut] = []
 
 
 def _clean_label(value: str) -> str:
@@ -105,6 +120,7 @@ class AccountCreate(BaseModel):
     broker: str
     label: str
     static_ip_id: int | None = None
+    login_method: str | None = None
     auto_login_enabled: bool = False
     auto_login_time: str | None = None
     credentials: dict[str, str] = {}
@@ -125,6 +141,7 @@ class AccountUpdate(BaseModel):
 
     label: str | None = None
     static_ip_id: int | None = None
+    login_method: str | None = None
     auto_login_enabled: bool | None = None
     auto_login_time: str | None = None
     credentials: dict[str, str] = {}
@@ -153,6 +170,39 @@ class LoginCallback(BaseModel):
 
 class LoginPaste(BaseModel):
     url: str
+
+
+class CodeLoginStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(default="", max_length=256)
+
+
+class CodeLoginSend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=256)
+
+
+class CodeLoginFinish(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=256)
+    method: str = Field(min_length=1, max_length=32)
+    code: str = Field(max_length=32)
+
+
+class CodeMethodOut(BaseModel):
+    id: str
+    label: str
+    hint: str
+    sent: bool
+
+
+class CodeChallengeOut(BaseModel):
+    request_id: str
+    method: str
+    methods: list[CodeMethodOut]
 
 
 class LeverageProductOut(BaseModel):
