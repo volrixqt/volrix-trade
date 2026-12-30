@@ -13,6 +13,7 @@
   filter by folder, search by folder name, and load past the first 50.
 - A static IP proxy can log in with an **access token**, sent as a `Proxy-Authorization: Bearer` header, instead of a
   user ID and password. It works with HTTP and HTTPS proxies.
+- **Kotak Neo** accounts can place MCX orders. Update the instrument lists once after upgrading to turn them on.
 
 ### Fixed
 
