@@ -22,6 +22,8 @@
   typed after switching to another source.
 - The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
 - Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
+- A failed Kotak Neo login shows Kotak's own reason, for example that TOTP isn't registered. It used to say only that the
+  login service had a problem.
 - Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
 - If the order engine restarts while an order is being placed, it looks for the order at the broker for 30 seconds before

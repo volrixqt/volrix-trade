@@ -54,6 +54,12 @@ TOTP_HINT = (
     " Check the access token, mobile number, UCC and the TOTP key (the setup key, not a 6-digit code), "
     "that TOTP is registered for the Trade API, and that this server's clock is right."
 )
+TOTP_NOT_REGISTERED = "10508"
+REGISTER_HINT = (
+    " In the Neo app or web open More > Trade API, register TOTP and finish by entering the code it asks for. "
+    "Then save the new setup key as the TOTP key here. Also check that the mobile number and UCC belong to "
+    "the same account."
+)
 PIN_HINT = " Check the MPIN in the account settings."
 FUNDS_NOTE = (
     "Kotak Neo's docs don't say which limits field is cash: Volrix shows CollateralValue as cash and "
@@ -421,11 +427,15 @@ async def _login_step(
         raise RateLimited(
             "Kotak Neo is rate limiting logins. Wait a minute and try again.", reply=answer.reply
         )
+    said = f" Kotak Neo said: {message}" if message else f" (HTTP {response.status_code})"
+    if str(api.error_code(data)) == TOTP_NOT_REGISTERED:
+        # Kotak sends this with HTTP 424, but trying again can't fix it.
+        raise BrokerError(f"Kotak Neo refused the {step} step.{said}{REGISTER_HINT}", reply=answer.reply)
     if response.status_code >= 500 or response.status_code == 424:
         raise BrokerUnreachable(
-            f"Kotak Neo's login service had a problem at the {step} step. Try again.", reply=answer.reply
+            f"Kotak Neo's login service had a problem at the {step} step.{said} Try again.",
+            reply=answer.reply,
         )
-    said = f" Kotak Neo said: {message}" if message else f" (HTTP {response.status_code})"
     raise BrokerError(f"Kotak Neo refused the {step} step.{said}{hint}", reply=answer.reply)
 
 
