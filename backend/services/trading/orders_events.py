@@ -20,6 +20,10 @@ from .orders import UNCONFIRMED, UNRECEIVED, _event
 
 UNRECEIVED_AFTER = timedelta(minutes=2)
 NEVER_RECEIVED = "The engine never received this order. Nothing was sent to the broker."
+NOT_TAKEN = (
+    "Not sent: the order engine wasn't running when this order was placed. If it stopped just after you placed "
+    "the order, check the broker first. Place it again if you still want it."
+)
 
 
 def _dt(value: str | None) -> datetime | None:
@@ -283,20 +287,21 @@ async def order_update(db: AsyncSession, row: Order) -> None:
 
 async def has_unreceived(db: AsyncSession, now: datetime) -> bool:
     rows = await queries.unreceived_candidates(db, now - UNRECEIVED_AFTER)
-    return any((row.error or {}).get("kind") == UNRECEIVED for row in rows.all())
+    return rows.first() is not None
 
 
-async def settle_unreceived(db: AsyncSession, now: datetime) -> int:
-    rows = await queries.unreceived_candidates(db, now - UNRECEIVED_AFTER)
+async def settle_unreceived(db: AsyncSession, now: datetime, intent_ids: list[str] | None = None) -> int:
+    rows = await queries.unreceived_candidates(db, now if intent_ids is not None else now - UNRECEIVED_AFTER)
     settled = 0
     for row in rows.all():
-        if (row.error or {}).get("kind") != UNRECEIVED:
+        if intent_ids is not None and row.intent_id not in intent_ids:
             continue
+        unreceived = (row.error or {}).get("kind") == UNRECEIVED
         done = await queries.reject_unreceived(
             db,
             row.id,
             status=Status.REJECTED,
-            reason=NEVER_RECEIVED,
+            reason=NEVER_RECEIVED if unreceived else NOT_TAKEN,
             error=failure("unavailable"),
             updated_at=now,
         )

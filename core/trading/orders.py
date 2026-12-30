@@ -20,6 +20,8 @@ class Status(StrEnum):
     REJECTED = "REJECTED"
 
 
+ENGINE_RESTARTED = "engine_restarted"
+
 FINAL = frozenset({Status.EXECUTED, Status.CANCELLED, Status.REJECTED})
 
 SIDES = ("BUY", "SELL")

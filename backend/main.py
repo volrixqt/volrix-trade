@@ -160,7 +160,7 @@ async def lifespan(app: FastAPI):
     pnl_recorder = asyncio.create_task(strategy_mtm.run(app), name="strategy-pnl")
     session_renewal = asyncio.create_task(renewal.run(app), name="session-renewal")
     idle_catalogs = asyncio.create_task(drop_idle_catalogs(), name="catalogs-idle")
-    unreceived_orders = asyncio.create_task(orders_module.settle(), name="unreceived-orders")
+    unreceived_orders = asyncio.create_task(orders_module.settle(app), name="unreceived-orders")
     telegram_sender, telegram_bot = telegram_module.start(app)
     usage_statistics = telemetry.start(app)
     app.state.chat_relay = ChatRelay(app, version=app.version)

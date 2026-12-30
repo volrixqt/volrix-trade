@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 POLL_INTERVAL = 1.0
+READ_RETRY_MAX = 30.0
 UNCERTAIN_TIMEOUT = 30.0
 UNCONFIRMED_POLL = 10.0
 LOOKUP_EVERY = 5.0
@@ -26,6 +27,7 @@ UNAVAILABLE = "unavailable"
 STALE = "stale"
 UNCONFIRMED = "unconfirmed"
 UNREACHABLE = "unreachable"
+DAY_OVER = "day_over"
 RETIRE_AFTER = 120.0
 LEVERAGE_TTL = 60.0
 FAST_POLLS = (0.0, 0.25, 0.5, 1.0)

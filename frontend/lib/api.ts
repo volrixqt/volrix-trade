@@ -439,6 +439,7 @@ export type PlaceOrder = {
   after_market: boolean;
   max_child_qty?: number | null;
   confirm_quantity?: boolean;
+  intent_id?: string;
 };
 
 export type ModifyOrder = {

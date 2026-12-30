@@ -100,6 +100,7 @@ class RecoveryMixin:
                     ),
                     pending_qty=quantity,
                     recovering=stored is None,
+                    uncertain_since=self.clock.now() if stored is None else None,
                 )
                 if stored:
                     child.status = parse_status(stored["status"])

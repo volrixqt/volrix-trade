@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from brokers.shared.base import IST
+from brokers.shared.base import IST, failure
 from core.trading.orders import Status, is_final
 
 from ..models.account import Account
 from ..models.orders import Child, Parent
-from .constants import UNCONFIRMED, UNREACHABLE
+from .constants import DAY_OVER, LEG_INTENT_PREFIX, UNCONFIRMED, UNREACHABLE
+
+AFTER_MARKET_DAYS = 7
 
 
 def never_reached(child: Child) -> dict[str, Any]:
@@ -64,6 +66,38 @@ class UnconfirmedMixin:
                 cooldown=24 * 3600.0,
                 category="orders",
             )
+
+    def _gone_from_book(self, account: Account, parent: Parent, child: Child) -> None:
+        if (parent.segment or "").startswith("DELTA"):
+            return
+        if hasattr(account.adapter, "orders_by_id") and not child.lookup_missed:
+            return
+        kept = timedelta(days=AFTER_MARKET_DAYS if parent.request.after_market else 0)
+        placed = placed_day(parent, self.today())
+        if self.today() <= placed + kept:
+            return
+        name = self.capabilities[account.broker].name
+        gone = f"Placed on {placed} and no longer in {name}'s order book; Volrix didn't see how it ended."
+        by_leg = parent.intent_id.startswith(LEG_INTENT_PREFIX)
+        if not by_leg:
+            child.status = Status.CANCELLED
+            child.cancelled_qty += child.pending_qty
+            child.pending_qty = 0
+            child.reason = gone
+            child.error = failure(DAY_OVER)
+            self._child_changed(parent, child)
+        self._alert(
+            account.id,
+            "warning",
+            "day_over",
+            f"{name}: check an order from {placed}",
+            f"{parent.instrument_name or parent.request.instrument} {parent.request.side} ({parent.intent_id}, "
+            f"order {child.broker_order_id}): {gone} Check the position at {name}"
+            + (", then settle the leg from Positions." if by_leg else "."),
+            key=f"engine:day-over:{child.client_id}",
+            cooldown=24 * 3600.0,
+            category="orders",
+        )
 
     def _found_late(self, account: Account, parent: Parent, child: Child) -> None:
         name = self.capabilities[account.broker].name

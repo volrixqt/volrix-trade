@@ -104,8 +104,10 @@ async def open_orders(subscription) -> dict[str, Any]:
             {name: getattr(child, name) for name in ("client_id", *CHILD_FIELDS)}
         )
     orders = []
+    ignored = []
     for parent in parents:
         if parent.version == 0:
+            ignored.append(parent.intent_id)
             continue
         item = {name: getattr(parent, name) for name in ("intent_id", "account_id", *PARENT_FIELDS)}
         item["expiry"] = parent.expiry.isoformat() if parent.expiry else None
@@ -113,4 +115,10 @@ async def open_orders(subscription) -> dict[str, Any]:
         item["children"] = by_parent.get(parent.intent_id, [])
         item["cancel_requested"] = parent.intent_id in cancelled or parent.reason == CANCELLING
         orders.append(item)
-    return {"ok": True, "orders": orders, "intent_ids": intent_ids, "modify_ids": modify_ids}
+    return {
+        "ok": True,
+        "orders": orders,
+        "intent_ids": sorted({*intent_ids, *ignored}),
+        "modify_ids": modify_ids,
+        "ignored": ignored,
+    }

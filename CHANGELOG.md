@@ -24,6 +24,15 @@
 - Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
 - Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
+- If the order engine restarts while an order is being placed, it looks for the order at the broker for 30 seconds before
+  deciding it wasn't sent. An order cut off by a restart is shown and never retried automatically, even with retries on.
+- A manual order placed while the engine is down is marked rejected with the reason. It used to stay pending forever.
+- Sending the same manual order again after a lost connection no longer places it twice.
+- Order tracking resumes after an account has been logged out for hours. It used to stop after about 8 hours.
+- A cancel now goes out when an unconfirmed order appears at the broker after the first 15 seconds.
+- An order whose placement fails unexpectedly is looked up at the broker instead of staying pending unseen.
+- A manual order from an earlier day that is gone from the broker's order book is closed. For a strategy's order you get
+  an alert to check the position.
 
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23
 

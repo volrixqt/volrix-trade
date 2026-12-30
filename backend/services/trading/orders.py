@@ -182,7 +182,11 @@ async def place_order(body: OrderCreate, request: Request, db: Db) -> Envelope[O
         version=0,
     )
     queries.add_order(db, row)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return ok(await _out(db, await _order(db, intent_id)))
     try:
         await _publish(request, ORDER_INTENT.format(account_id=account.id), order.to_dict(), intent_id)
     except HTTPException as exc:

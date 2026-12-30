@@ -18,6 +18,7 @@ from .constants import (
     LOOKUP_EVERY,
     LOOKUP_MAX,
     RATE_LIMIT_BACKOFF,
+    READ_RETRY_MAX,
     REFRESH_WAIT,
     UNCONFIRMED_POLL,
     UNREACHABLE_ALERT_AFTER,
@@ -83,6 +84,9 @@ class PollingMixin:
     def tight(self, pace: Pace) -> bool:
         return pace.full and pace.gap > self.poll_interval
 
+    def _retry_in(self, account: Account) -> float:
+        return min(self.poll_interval * 2 ** min(account.failures, 10), READ_RETRY_MAX)
+
     async def _poll(self, account: Account) -> None:
         started: float | None = None
         try:
@@ -105,7 +109,7 @@ class PollingMixin:
                         account.id,
                         self.capabilities[account.broker].name,
                     )
-                    await self.clock.sleep(min(self.poll_interval * 2**account.failures, 30))
+                    await self.clock.sleep(self._retry_in(account))
         finally:
             self._fills_flowing(account)
 
@@ -181,7 +185,7 @@ class PollingMixin:
             self._read_failed(account, what, exc)
             if what == "order_book" and unanswered(exc):
                 await self._read_tracked_by_id(account)
-            await self.clock.sleep(min(self.poll_interval * 2**account.failures, 30))
+            await self.clock.sleep(self._retry_in(account))
             return None
         account.failures = 0
         if what == "order_book":
