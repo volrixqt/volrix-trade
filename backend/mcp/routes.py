@@ -309,14 +309,15 @@ ROUTES: list[Route] = [
     R(
         "create_static_ip",
         "Add a static IP",
-        "Add a static IP proxy that accounts can route their broker calls through.",
+        "Add a static IP proxy that accounts can route their broker calls through. It logs in with a user ID and "
+        "password, or with an access token sent as a Proxy-Authorization: Bearer header (HTTP and HTTPS only).",
         "POST",
         "/api/static-ips",
     ),
     R(
         "update_static_ip",
         "Change a static IP",
-        "Change a static IP proxy's label, type, host, port or login.",
+        "Change a static IP proxy's label, type, host, port or login (user ID and password, or access token).",
         "PATCH",
         "/api/static-ips/{static_ip_id}",
         **DANGER,

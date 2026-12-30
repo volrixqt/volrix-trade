@@ -72,9 +72,11 @@ export function kindName(type: string, segment: string): string {
 
 export function PickerPanel({
   label,
+  name,
   icon,
   className,
   placeholder,
+  searchable = true,
   groups,
   loading,
   empty,
@@ -82,9 +84,13 @@ export function PickerPanel({
   onPick,
 }: {
   label: ReactNode;
+  /** What the button picks, read out before its current value. */
+  name?: string;
   icon?: ReactNode;
   className: string;
   placeholder: string;
+  /** Off for a list short enough to read at a glance. */
+  searchable?: boolean;
   groups: (query: string) => PickGroup[];
   loading?: boolean;
   empty: string;
@@ -97,6 +103,7 @@ export function PickerPanel({
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const listId = useId();
 
   const shown = groups(query);
@@ -104,7 +111,6 @@ export function PickerPanel({
 
   useEffect(() => {
     if (!open) return;
-    search.current?.focus();
     function away(event: PointerEvent) {
       const target = event.target as Node;
       if (!button.current?.contains(target) && !panel.current?.contains(target)) setOpen(false);
@@ -123,14 +129,22 @@ export function PickerPanel({
     if (onPick(option.id) !== false) close();
   }
 
+  function move(to: number) {
+    const index = Math.max(0, Math.min(to, flat.length - 1));
+    setActive(index);
+    document.getElementById(`${listId}-${index}`)?.scrollIntoView({ block: "nearest" });
+  }
+
   function onKey(event: KeyboardEvent) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => Math.min(index + 1, flat.length - 1));
+      move(active + 1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((index) => Math.max(index - 1, 0));
-    } else if (event.key === "Enter") {
+      move(active - 1);
+    } else if (event.key === "Tab") {
+      close();
+    } else if (event.key === "Enter" || (event.key === " " && !searchable)) {
       event.preventDefault();
       pick(flat[active]);
     } else if (event.key === "Escape") {
@@ -147,10 +161,12 @@ export function PickerPanel({
         className={className}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={name && typeof label === "string" ? `${name}: ${label}` : undefined}
         onClick={() => {
           setQuery("");
           onQuery?.("");
-          setActive(0);
+          const options = searchable ? [] : groups("").flatMap((group) => group.options);
+          setActive(Math.max(0, options.findIndex((option) => option.selected)));
           setOpen((value) => !value);
         }}
       >
@@ -159,33 +175,43 @@ export function PickerPanel({
         <ChevronIcon size={14} />
       </button>
       {open && (
-        <Floating anchor={button} panel={panel} placement="below-start">
+        <Floating anchor={button} panel={panel} placement="below-start" initialFocus={searchable ? search : list}>
           {(style) => (
             <div className="und-panel tkp-panel" ref={panel} style={style} onKeyDown={onKey}>
-              <label className="tkp-search">
-                <SearchIcon size={14} />
-                <input
-                  ref={search}
-                  value={query}
-                  placeholder={placeholder}
-                  aria-label={placeholder}
-                  aria-controls={listId}
-                  aria-activedescendant={flat[active] ? `${listId}-${active}` : undefined}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    onQuery?.(event.target.value);
-                    setActive(0);
-                  }}
-                />
-              </label>
-              <div className="und-list" role="listbox" id={listId}>
+              {searchable && (
+                <label className="tkp-search">
+                  <SearchIcon size={14} />
+                  <input
+                    ref={search}
+                    value={query}
+                    placeholder={placeholder}
+                    aria-label={placeholder}
+                    aria-controls={listId}
+                    aria-activedescendant={flat[active] ? `${listId}-${active}` : undefined}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      onQuery?.(event.target.value);
+                      setActive(0);
+                    }}
+                  />
+                </label>
+              )}
+              <div
+                className="und-list"
+                role="listbox"
+                id={listId}
+                ref={list}
+                tabIndex={-1}
+                aria-label={name}
+                aria-activedescendant={!searchable && flat[active] ? `${listId}-${active}` : undefined}
+              >
                 {loading && flat.length === 0 && <p className="und-empty">Loading…</p>}
                 {!loading && flat.length === 0 && <p className="und-empty">{empty}</p>}
                 {shown.map((group) => {
                   if (group.options.length === 0) return null;
                   return (
-                    <div key={group.title} role="group" aria-label={group.title}>
-                      <p className="und-group">{group.title}</p>
+                    <div key={group.title} role="group" aria-label={group.title || undefined}>
+                      {group.title && <p className="und-group">{group.title}</p>}
                       {group.options.map((option) => {
                         const index = flat.indexOf(option);
                         return (
@@ -219,7 +245,7 @@ export function PickerPanel({
   );
 }
 
-function matches(text: string, query: string): boolean {
+export function matches(text: string, query: string): boolean {
   const words = query.trim().toUpperCase().split(/\s+/).filter(Boolean);
   const upper = text.toUpperCase();
   return words.every((word) => upper.includes(word));

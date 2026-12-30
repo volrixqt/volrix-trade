@@ -64,6 +64,7 @@ class NatsCredentials(CredentialSource):
             ),
             route=Route.from_dict(data.get("route")),
             settings=data.get("settings") or {},
+            same_login=tuple(data.get("same_login") or ()),
         )
         self.cache[account_id] = access
         self.fetched[account_id] = self.clock()

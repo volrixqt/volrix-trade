@@ -335,6 +335,7 @@ class BookService:
         self.resolver = Resolver()
         self.cache: dict[tuple[int, Kind], _Snapshot] = {}
         self.inflight: dict[tuple[int, Kind], asyncio.Task] = {}
+        self.same_login: dict[int, tuple[int, ...]] = {}
 
     def remember(self, account_id: int, broker: str, kind: Kind, rows: list) -> None:
         self.cache[(account_id, kind)] = _Snapshot(broker, rows, self.engine.clock.now(), datetime.now(UTC))
@@ -406,6 +407,7 @@ class BookService:
             return self._envelope(
                 account_id, None, kind, "logged_out", error=str(exc), failure=failure(exc.kind)
             )
+        self.same_login[account_id] = access.same_login
         broker = access.broker
         adapter = engine.adapters.get(broker)
         if adapter is not None:
@@ -496,7 +498,7 @@ class BookService:
             convert(row, instrument, broker) for row, instrument in zip(snapshot.rows, found, strict=True)
         ]
         age = max(self.engine.clock.now() - snapshot.at, 0.0)
-        return self._envelope(
+        envelope = self._envelope(
             account_id,
             broker,
             kind,
@@ -505,6 +507,7 @@ class BookService:
             fetched_at=snapshot.fetched_at,
             age_ms=round(age * 1000),
         )
+        return {**envelope, "same_login": list(self.same_login.get(account_id, ()))}
 
     @staticmethod
     def _envelope(

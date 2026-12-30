@@ -20,3 +20,9 @@ The Paper account simulates fills from the prices available to the application. 
 ## Static IPs
 
 If a broker requires a registered IP, configure the appropriate connection in the application and confirm the reported exit address. Verify the broker-specific requirements before using live accounts.
+
+A static IP proxy can ask for no login, a user ID and password, or an access token. Volrix sends the token as `Proxy-Authorization: Bearer <token>`, which works with HTTP and HTTPS proxies but not SOCKS5. For a proxy listed as `https://proxy.example.com:8443`, choose the type **HTTPS**, the host `proxy.example.com` and the port `8443`.
+
+The check shows the IPv4 address when the proxy has both. If your provider gave you an IPv6 address, make sure the check shows that one, and that your broker's API accepts IPv6.
+
+Some providers only let a proxy connect to certain broker addresses. Every call of an account goes through its static IP, including automatic login, so ask the provider to allow the broker's login address too. For Zerodha Kite these are `api.kite.trade`, `kite.zerodha.com` for automatic login and `api-mobile.kite.trade` for kite-cli.

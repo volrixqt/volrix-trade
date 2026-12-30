@@ -957,6 +957,16 @@
   color: var(--placeholder);
 }
 
+.strat-search input:focus-visible {
+  box-shadow: none;
+}
+
+.strat-search input::-webkit-search-cancel-button {
+  cursor: pointer;
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+
 .strat-segmented {
   display: inline-flex;
   gap: 0.15rem;
@@ -2464,10 +2474,6 @@
   background: var(--surface);
 }
 
-.import-title {
-  font-size: 0.95rem;
-  font-weight: 600;
-}
 
 
 
@@ -2479,6 +2485,7 @@
 
 .import-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   min-width: 0;
 }
@@ -2559,14 +2566,73 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
   font-weight: 560;
+  overflow-wrap: anywhere;
 }
 
-.import-account-bar select {
-  max-width: 20rem;
+.import-pick,
+.import-link-row input {
+  height: 2.15rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
 }
 
-.import-search {
+.import-pick:focus-visible,
+.import-link-row input:focus-visible {
+  border-color: var(--teal);
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.import-link-row input::placeholder {
+  color: var(--placeholder);
+}
+
+.import-link-row input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.import-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 10rem;
+  max-width: min(16rem, 100%);
+  text-align: left;
+  cursor: pointer;
+}
+
+.import-pick:hover,
+.import-pick[aria-expanded="true"] {
+  border-color: var(--line-strong);
+}
+
+.import-pick svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+
+.import-pick[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.import-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 1.9rem;
+}
+
+.import-account-bar .import-search {
   flex: 1 1 14rem;
   max-width: 22rem;
   margin-left: auto;
@@ -2574,6 +2640,7 @@
 
 .import-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 18rem;
   overflow-y: auto;
   border: 1px solid var(--line);
@@ -2850,15 +2917,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .import-search {
+  .import-account-bar .import-search {
+    flex-basis: 100%;
     margin-left: 0;
+    max-width: none;
+  }
+
+  .import-pick {
+    flex: 1 1 7rem;
+    min-width: 0;
     max-width: none;
   }
 }
 
 @container (max-width: 29rem) {
   .import-link-row {
-    flex-direction: column;
+    flex-wrap: wrap;
+  }
+
+  .import-link-row input {
+    flex-basis: 100%;
   }
 }
 
@@ -4836,10 +4914,42 @@
   gap: 0.4rem 0.75rem;
 }
 
-.import-bar .import-title {
-  color: var(--ink-soft);
+.import-bar .seg {
+  display: inline-grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* One weight for every tab, so the bar keeps its width when another is picked. */
+.import-bar .seg button,
+.import-bar .seg button[aria-checked="true"] {
+  justify-content: center;
+  height: 1.8rem;
+  padding: 0 0.75rem;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 560;
+}
+
+.import-bar .seg button svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.import-bar .seg button[aria-checked="true"] svg {
+  color: var(--teal-strong);
+}
+
+@container (max-width: 34rem) {
+  .import-bar .seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .import-bar .seg button,
+  .import-bar .seg button[aria-checked="true"] {
+    height: 2.2rem;
+    padding: 0 0.4rem;
+  }
 }
 
 .import-sources .import-drop {

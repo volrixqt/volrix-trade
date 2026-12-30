@@ -7,6 +7,7 @@ from brokers import BROKERS
 from brokers.shared.base import failure
 from core.messaging.messaging import ENGINE_BOOK
 
+from ...database import accounts as account_queries
 from ...database import book as queries
 from ...database.session import Db
 from ...models import BrokerAccount
@@ -90,9 +91,15 @@ async def _books(
 
 
 async def _mark_ours(db: Db, books: list) -> None:
-    wanted = {(book.account_id, row.order_id) for book in books for row in book.orders}
-    if not wanted:
+    if not any(book.orders for book in books):
         return
+    same = await account_queries.same_logins(db)
+    wanted = {
+        (account_id, row.order_id)
+        for book in books
+        for account_id in same.get(book.account_id, [book.account_id])
+        for row in book.orders
+    }
     pairs = list(wanted)
     ours: dict[tuple[int, str], tuple[str, str | None]] = {}
     for start in range(0, len(pairs), 400):
@@ -104,8 +111,9 @@ async def _mark_ours(db: Db, books: list) -> None:
         for account_id, order_id, tag in tests:
             ours.setdefault((account_id, order_id), (tag, None))
     for book in books:
+        accounts = same.get(book.account_id, [book.account_id])
         for row in book.orders:
-            found = ours.get((book.account_id, row.order_id))
+            found = next((ours[key] for a in accounts if (key := (a, row.order_id)) in ours), None)
             if found is not None:
                 row.placed_by_volrix = True
                 row.client_id, row.intent_id = found[0], found[1]

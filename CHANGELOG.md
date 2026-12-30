@@ -7,10 +7,35 @@
 - Zerodha Kite accounts can log in with **kite-cli**: your Kite user ID, password and verification code, through the
   same API as Zerodha's kite-cli. It needs no Kite Connect app. Log in with a code each day, or save your password and
   TOTP key for automatic login. Existing accounts keep using their Kite Connect app.
+- You can add the same Zerodha Kite user ID again with a different API key, for example one app for market data and
+  another for orders. The position check and Reconcile treat such accounts as one, and the margin total counts them once.
+- **New strategy** lists the saved strategies of all your linked Volrix accounts together, or one account at a time. You can
+  filter by folder, search by folder name, and load past the first 50.
+- A static IP proxy can log in with an **access token**, sent as a `Proxy-Authorization: Bearer` header, instead of a
+  user ID and password. It works with HTTP and HTTPS proxies.
+- **Kotak Neo** accounts can place MCX orders. Update the instrument lists once after upgrading to turn them on.
 
 ### Fixed
 
+- **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
+  refreshed the page.
+- On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you
+  typed after switching to another source.
+- The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
+- Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
+- A failed Kotak Neo login shows Kotak's own reason, for example that TOTP isn't registered. It used to say only that the
+  login service had a problem.
+- Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
+- If the order engine restarts while an order is being placed, it looks for the order at the broker for 30 seconds before
+  deciding it wasn't sent. An order cut off by a restart is shown and never retried automatically, even with retries on.
+- A manual order placed while the engine is down is marked rejected with the reason. It used to stay pending forever.
+- Sending the same manual order again after a lost connection no longer places it twice.
+- Order tracking resumes after an account has been logged out for hours. It used to stop after about 8 hours.
+- A cancel now goes out when an unconfirmed order appears at the broker after the first 15 seconds.
+- An order whose placement fails unexpectedly is looked up at the broker instead of staying pending unseen.
+- A manual order from an earlier day that is gone from the broker's order book is closed. For a strategy's order you get
+  an alert to check the position.
 
 ### Changed
 

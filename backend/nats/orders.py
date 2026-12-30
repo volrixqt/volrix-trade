@@ -56,7 +56,10 @@ async def run(app: FastAPI) -> None:
         await message.respond(encode(access.seal(await account_access(app, request), request)))
 
     async def on_open(message) -> None:
-        await message.respond(encode(await open_orders(subscription)))
+        reply = await open_orders(subscription)
+        await message.respond(encode(reply))
+        if reply["ignored"] and await caught_up(app):
+            await settle_now(reply["ignored"])
 
     await nc.subscribe(ACCOUNT_ACCESS, cb=require(on_access))
     await nc.subscribe(OPEN_ORDERS, cb=require(on_open))
@@ -64,14 +67,35 @@ async def run(app: FastAPI) -> None:
     await consume(subscription, store_event, "order", retry=(MissingParent, OperationalError), retry_delay=2, signed=True)
 
 
-async def settle() -> None:
+async def settle_now(intent_ids: list[str]) -> None:
+    try:
+        async with SessionLocal() as db:
+            await settle_unreceived(db, utcnow(), intent_ids)
+            await db.commit()
+        log.warning("Marked %d order(s) placed while the engine was down as rejected", len(intent_ids))
+    except Exception:
+        log.exception("Couldn't mark the orders placed while the engine was down")
+
+
+async def caught_up(app: FastAPI) -> bool:
+    subscription = getattr(app.state, "order_events", None)
+    if subscription is None:
+        return False
+    try:
+        info = await subscription.consumer_info()
+    except Exception:
+        return False
+    return not info.num_pending and not info.num_ack_pending
+
+
+async def settle(app: FastAPI) -> None:
     while True:
         await asyncio.sleep(SETTLE_EVERY)
         try:
             now = utcnow()
             async with ReadSessionLocal() as db:
                 pending = await has_unreceived(db, now)
-            if not pending:
+            if not pending or not await caught_up(app):
                 continue
             async with SessionLocal() as db:
                 if await settle_unreceived(db, utcnow()):

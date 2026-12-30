@@ -54,7 +54,7 @@ MCX_MULTIPLIER = {
     "upstox": "NULL",
     "arrow": "NULL",
     "nubra": "NULL",
-    "kotak": "NULL",
+    "kotak": "i.lot_size",
 }
 FREEZE_CHECKED = ("fivepaisa", "upstox")
 

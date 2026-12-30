@@ -168,18 +168,34 @@ function inINRTotal(account: AccountFunds): boolean {
   return hasFunds(account) && !isPaper(account.broker) && available(account, "USD") === null;
 }
 
+function repeatedLogins(accounts: AccountFunds[]): Map<number, string> {
+  const first = new Map<string, string>();
+  const repeats = new Map<number, string>();
+  const freshFirst = [...accounts].sort((a, b) => Number(Boolean(staleFunds(a))) - Number(Boolean(staleFunds(b))));
+  for (const account of freshFirst) {
+    if (!account.client_id || !inINRTotal(account)) continue;
+    const login = `${account.broker}:${account.client_id}`;
+    const label = first.get(login);
+    if (label === undefined) first.set(login, account.label);
+    else repeats.set(account.account_id, label);
+  }
+  return repeats;
+}
+
 export function MarginStatus() {
   const { data: answer } = useLive<AccountFunds[]>("/funds", 60_000);
   const shown = useShownFunds();
   if (!answer || answer.length === 0) return null;
   const data = answer.map((account) => ({ account: shown(account) ?? account, from: account }));
+  const repeats = repeatedLogins(data.map(({ account }) => account));
+  const inTotal = (account: AccountFunds) => inINRTotal(account) && !repeats.has(account.account_id);
   const inr = data
-    .filter(({ account }) => inINRTotal(account))
+    .filter(({ account }) => inTotal(account))
     .map(({ account }) => available(account, "INR"))
     .filter((value): value is number => value !== null);
   const total = inr.reduce((sum, value) => sum + value, 0);
   const converted = data.some(({ account, from }) => account !== from);
-  const old = data.filter(({ account }) => inINRTotal(account) && staleFunds(account)).length;
+  const old = data.filter(({ account }) => inTotal(account) && staleFunds(account)).length;
   return (
     <Panel
       label={`Available INR margin ${rupees(total)}`}
@@ -208,7 +224,8 @@ export function MarginStatus() {
         {data.map(({ account, from }) => {
           const inrValue = available(account, "INR");
           const usdValue = available(account, "USD");
-          const counted = inINRTotal(account);
+          const counted = inTotal(account);
+          const repeat = repeats.get(account.account_id);
           const stale = staleFunds(account);
           const rate = account !== from ? convertedRate(from) : null;
           const dollars = rate !== null ? available(from, "USD") : null;
@@ -219,7 +236,9 @@ export function MarginStatus() {
                 {account.label}
                 <span className="tb-row-meta">
                   {account.broker_name}
-                  {hasFunds(account) && !counted && " · not in the INR total"}
+                  {repeat !== undefined
+                    ? ` · same login as ${repeat}, counted once`
+                    : hasFunds(account) && !counted && " · not in the INR total"}
                   {stale && ` · ${stale.asOf}`}
                   {rate !== null &&
                     dollars !== null &&

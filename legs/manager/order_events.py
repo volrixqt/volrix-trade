@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from core.trading.orders import ENGINE_RESTARTED
+
 from ..config.manager import ACCOUNT_STOPS, CHASE_EVERY_MS, PENDING_NOTE_MS, STALE_MS
 from ..models.account import LegAccount
 from ..models.leg import Leg
@@ -330,7 +332,8 @@ class OrderEventsMixin:
         late = self._learned_late(order)
         allowed = (leg.state in OPEN_STATES and not account.closed_out) if entry else True
         lots = 0
-        if used < policy["retries"] and allowed and not (entry and late):
+        restarted = (order.error or {}).get("kind") == ENGINE_RESTARTED
+        if used < policy["retries"] and allowed and not restarted and not (entry and late):
             lots = self._entry_missing(leg, account) if entry else self._exit_missing(leg, account)
         if lots > 0:
             used += 1
@@ -366,6 +369,8 @@ class OrderEventsMixin:
         detail = f"{who}: {order.kind} {status}: {account.error}"
         if policy["retries"] and used >= policy["retries"]:
             detail += f" (no retries left after {used} {'retry' if used == 1 else 'retries'})"
+        elif policy["retries"] and restarted:
+            detail += " (not retried: the engine restarted while sending it; check the broker, then retry by hand)"
         elif policy["retries"] and entry and late:
             detail += " (not retried: the leg handler learned of it too late)"
         if not entry:

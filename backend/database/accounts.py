@@ -44,6 +44,18 @@ async def other_accounts_of(db: AsyncSession, broker: str, account_id: int) -> S
     )
 
 
+async def same_logins(db: AsyncSession) -> dict[int, list[int]]:
+    rows = await db.execute(
+        select(BrokerAccount.id, BrokerAccount.broker, BrokerAccount.broker_client_id)
+        .where(BrokerAccount.broker_client_id.is_not(None))
+        .order_by(BrokerAccount.id)
+    )
+    logins: dict[tuple[str, str], list[int]] = {}
+    for account_id, broker, client_id in rows:
+        logins.setdefault((broker, client_id.upper()), []).append(account_id)
+    return {account_id: ids for ids in logins.values() if len(ids) > 1 for account_id in ids}
+
+
 async def accounts_by_creation(db: AsyncSession) -> ScalarResult[BrokerAccount]:
     return await db.scalars(select(BrokerAccount).order_by(BrokerAccount.created_at))
 

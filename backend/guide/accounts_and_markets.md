@@ -23,6 +23,9 @@
 - **The Paper account** (broker `paper`) simulates fills from live prices and places no real orders.
   Every instance has one. It trades every market, Delta Exchange included.
 - Every other account trades real money on its broker.
+- Two Zerodha Kite accounts can have the same `client_id` with different API keys. They are one
+  account at the broker: the same funds, orders and positions, so don't add their funds together. A
+  strategy linked to both trades twice on it.
 - A strategy trades on the accounts linked to it, each with a lot multiplier. Its **kind** comes
   from them: `paper` (only the Paper account), `live` (only real accounts), `live_paper` (both:
   real orders, and the same trades simulated on Paper), `none` (nothing enabled: it can't start).

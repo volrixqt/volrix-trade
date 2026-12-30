@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brokers import BROKERS
-from brokers.network.route import Route, proxy_url
+from brokers.network.route import TOKEN_TYPES, Route, proxy_url
 from brokers.shared.base import RouteError
 from core.messaging.messaging import ACCOUNTS_UPDATED
 
@@ -42,7 +42,8 @@ def failing_key(static_ip_id: int) -> str:
 
 def route_of(vault: Vault, row: StaticIp) -> Route:
     password = vault.decrypt(row.password).get("password") if row.password else None
-    return Route(row.id, row.label, proxy_url(row.type, row.host, row.port, row.username, password))
+    token = vault.decrypt(row.token).get("token") if row.token else None
+    return Route(row.id, row.label, proxy_url(row.type, row.host, row.port, row.username, password), token)
 
 
 async def account_route(source: AppSource, db: AsyncSession, account: BrokerAccount) -> Route | None:
@@ -71,6 +72,7 @@ def static_ip_out(row: StaticIp, users: list[BrokerAccount]) -> StaticIpOut:
         **brief(row).model_dump(),
         username=row.username,
         password_set=bool(row.password),
+        token_set=bool(row.token),
         accounts=[
             StaticIpUser(
                 id=account.id,
@@ -100,6 +102,16 @@ async def _ensure_unique_label(db: AsyncSession, label: str, static_ip_id: int |
     existing = await queries.static_ip_id_by_label(db, label)
     if existing is not None and existing != static_ip_id:
         raise FieldErrors({"label": "You already have a static IP with this name."})
+
+
+def _ensure_one_login(body: StaticIpCreate | StaticIpUpdate) -> None:
+    if body.token and (body.username or body.password):
+        raise FieldErrors({"token": "Use either an access token or a user ID and password, not both."})
+
+
+def _ensure_token_type(kind: str) -> None:
+    if kind not in TOKEN_TYPES:
+        raise FieldErrors({"token": "SOCKS5 proxies can't take an access token. Choose HTTP or HTTPS."})
 
 
 def _names(accounts: list[BrokerAccount]) -> str:
@@ -195,6 +207,9 @@ async def list_static_ips(db: Db) -> list[StaticIpOut]:
 
 
 async def create_static_ip(body: StaticIpCreate, request: Request, db: Db) -> StaticIpOut:
+    _ensure_one_login(body)
+    if body.token:
+        _ensure_token_type(body.type)
     if body.password and not body.username:
         raise FieldErrors({"username": "Enter the user ID that goes with this password."})
     await _ensure_unique_label(db, body.label)
@@ -206,6 +221,7 @@ async def create_static_ip(body: StaticIpCreate, request: Request, db: Db) -> St
         port=int(body.port),
         username=body.username,
         password=_vault(request).encrypt({"password": body.password}) if body.password else None,
+        token=_vault(request).encrypt({"token": body.token}) if body.token else None,
         created_at=now,
         updated_at=now,
     )
@@ -221,8 +237,9 @@ async def read_static_ip(static_ip_id: int, db: Db) -> StaticIpOut:
 
 
 async def update_static_ip(static_ip_id: int, body: StaticIpUpdate, request: Request, db: Db) -> StaticIpOut:
+    _ensure_one_login(body)
     row = await get_static_ip(db, static_ip_id)
-    before = (row.type, row.host, row.port, row.username, row.password)
+    before = (row.type, row.host, row.port, row.username, row.password, row.token)
     if body.label is not None:
         await _ensure_unique_label(db, body.label, static_ip_id)
         row.label = body.label
@@ -234,14 +251,23 @@ async def update_static_ip(static_ip_id: int, body: StaticIpUpdate, request: Req
         row.port = int(body.port)
     if body.username is not None:
         row.username = body.username or None
-        if not row.username:
+        if row.username:
+            row.token = None
+        else:
             row.password = None
     if body.password:
         if not row.username:
             raise FieldErrors({"username": "Enter the user ID that goes with this password."})
         row.password = _vault(request).encrypt({"password": body.password})
+    if body.token:
+        row.token = _vault(request).encrypt({"token": body.token})
+        row.username = row.password = None
+    elif body.token is not None:
+        row.token = None
+    if row.token:
+        _ensure_token_type(row.type)
     row.updated_at = utcnow()
-    changed = before != (row.type, row.host, row.port, row.username, row.password)
+    changed = before != (row.type, row.host, row.port, row.username, row.password, row.token)
     await db.commit()
     if changed:
         row = await run_check(request, db, static_ip_id)

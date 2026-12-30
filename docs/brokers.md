@@ -18,7 +18,7 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
 | FYERS | Browser or automatic | Recommended | Yes | Yes | Yes |
 | Upstox | Browser or automatic | Recommended | Yes | Yes | No |
 | 5paisa | Browser or automatic | Backup | No | Yes | Yes |
-| Kotak Neo | API only | Backup | No | No | No |
+| Kotak Neo | API only | Backup | No | No | Yes |
 | Pocketful | Browser or automatic | Backup | No | No | No |
 | Arrow | Browser or automatic | Backup | Yes | Yes | No |
 | Nubra | API only | Backup | Yes | Yes | No |
@@ -29,6 +29,11 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
   of Zerodha's [kite-cli](https://github.com/zerodha/kite-cli), and needs no app. Volrix doesn't
   save the password unless you turn on automatic login, which also needs external TOTP.
   Sessions end around 06:00 IST with either method.
+  You can add the same Kite user ID more than once if each account has its own API key, for example one
+  app for market data and another for orders. Kite's stream limit (3 connections of 3,000 instruments)
+  is per API key. These accounts share one set of funds, orders and positions at Zerodha, so Volrix
+  checks their positions together and counts their margin once in the total. If both log in
+  automatically, give them login times a few minutes apart so they don't send the same TOTP code.
 - **FYERS** supplies historical OI. Volrix ignores OI from its live feed.
   Subscription capacity depends on the plan.
 - **Upstox** samples updates roughly once per second. **5paisa** stream limits are provisional.
@@ -45,7 +50,7 @@ for details.
 
 ## What was checked live
 
-The following checks were recorded in November 2026. Each result applies only to the
+The following checks were recorded in November 2026 unless a row says otherwise. Each result applies only to the
 operation, account and instruments checked.
 
 | Broker | Observed result | What that confirms |
@@ -54,7 +59,8 @@ operation, account and instruments checked.
 | Delta Exchange India | BTCUSD and ETH option limits appeared in the book, were modified and cancelled. | Placement, modification and cancellation on those contracts |
 | FYERS, Arrow, Pocketful | Insufficient margin. The rejected order appeared with Volrix's identifier. | Order tracking on a rejection |
 | Nubra | Funds check stopped the request before an order was created. | Validation response only |
-| Zerodha Kite, Angel One, Upstox, Kotak Neo | The broker required a registered IP. | IP restriction only |
+| Kotak Neo (30 December) | From the registered IP, an NSE after-market order for one share was accepted and cancelled. One CRUDEOIL option lot reached Kotak as 100 units and was rejected because MCX wasn't enabled on the account. | After-market placement and cancellation, and the MCX quantity |
+| Zerodha Kite, Angel One, Upstox | The broker required a registered IP. | IP restriction only |
 
 The 25 November identifier checks called the adapters directly. Separate checks on
 26 November recorded a 5paisa MCX option fill. If your broker requires a static IP,

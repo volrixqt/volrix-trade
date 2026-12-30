@@ -20,6 +20,7 @@ class Access:
     session: Session
     route: Route | None = None
     settings: dict[str, Any] = field(default_factory=dict)
+    same_login: tuple[int, ...] = ()
 
 
 class CredentialSource:

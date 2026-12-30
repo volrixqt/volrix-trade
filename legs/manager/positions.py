@@ -87,21 +87,26 @@ class PositionsMixin:
         broker: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             broker.setdefault(str((row.get("instrument") or {}).get("key") or ""), []).append(row)
+        same = {account_id, *(int(i) for i in reply.get("same_login") or [])}
         groups: dict[str, list[tuple[Leg, LegAccount]]] = {}
         for leg in self.legs.values():
-            account = leg.account(account_id)
-            if account is not None and (account.held > 0 or account.broker_mismatch is not None):
-                groups.setdefault(leg.instrument, []).append((leg, account))
+            for account in leg.accounts:
+                if account.account_id in same and (account.held > 0 or account.broker_mismatch is not None):
+                    groups.setdefault(leg.instrument, []).append((leg, account))
         for instrument, members in groups.items():
-            self._position_check(account_id, instrument, members, broker.get(instrument, []), read_at, now)
+            self._position_check(
+                account_id, same, instrument, members, broker.get(instrument, []), read_at, now
+            )
         if account_id in self.orphan_due:
             self.orphan_due.discard(account_id)
-            traded = self._traded_today().get(account_id, {})
+            by_account = self._traded_today()
+            traded: dict[str, list[tuple[Leg, LegAccount]]] = {}
+            for other in sorted(same):
+                for instrument, members in by_account.get(other, {}).items():
+                    traded.setdefault(instrument, []).extend(members)
             for instrument, members in traded.items():
                 if instrument not in groups:
-                    self._orphan_check(
-                        account_id, instrument, members, broker.get(instrument, []), read_at, now
-                    )
+                    self._orphan_check(same, instrument, members, broker.get(instrument, []), read_at, now)
 
     def _traded_today(self) -> dict[int, dict[str, list[tuple[Leg, LegAccount]]]]:
         found: dict[int, dict[str, list[tuple[Leg, LegAccount]]]] = {}
@@ -113,7 +118,8 @@ class PositionsMixin:
                     )
         return found
 
-    def _orphan_check(self, account_id, instrument, members, rows, read_at: int, now: int) -> None:
+    def _orphan_check(self, same, instrument, members, rows, read_at: int, now: int) -> None:
+        account_id = members[0][1].account_id
         key = (account_id, instrument)
         if any(row.get("quantity_unit") == "broker" for row in rows):
             return
@@ -121,7 +127,7 @@ class PositionsMixin:
         if theirs == 0:
             self.orphans.discard(key)
             return
-        if key in self.orphans or self._position_busy(account_id, instrument, members, read_at):
+        if key in self.orphans or self._position_busy(same, instrument, members, read_at):
             return
         self.orphans.add(key)
         first = members[0][0]
@@ -205,19 +211,20 @@ class PositionsMixin:
             f"u:{uuid.uuid4().hex}",
         )
 
-    def _position_busy(self, account_id: int, instrument: str, members, read_at: int) -> bool:
+    def _position_busy(self, same: set[int], instrument: str, members, read_at: int) -> bool:
         for _, account in members:
             for order in account.orders:
                 if order.kind != STOP and not order.final and not order.scheduled:
                     return True
-        moved = self.position_moved.get((account_id, instrument))
-        return moved is not None and read_at < moved + self.position_check.settle_seconds * 1000
+        settle = self.position_check.settle_seconds * 1000
+        moves = [self.position_moved.get((account_id, instrument)) for account_id in same]
+        return any(moved is not None and read_at < moved + settle for moved in moves)
 
-    def _position_check(self, account_id, instrument, members, rows, read_at: int, now: int) -> None:
+    def _position_check(self, account_id, same, instrument, members, rows, read_at: int, now: int) -> None:
         key = (account_id, instrument)
         if any(row.get("quantity_unit") == "broker" for row in rows):
             return
-        if self._position_busy(account_id, instrument, members, read_at):
+        if self._position_busy(same, instrument, members, read_at):
             self.position_reads.pop(key, None)
             return
         ours = sum(leg.sign * account.held for leg, account in members)
@@ -226,7 +233,7 @@ class PositionsMixin:
         if ours == theirs:
             self.position_reads.pop(key, None)
             if flagged:
-                self._position_resolved(account_id, instrument, flagged, theirs)
+                self._position_resolved(instrument, flagged, theirs)
             return
         seen = self.position_reads.get(key, 0) + 1
         self.position_reads[key] = seen
@@ -235,14 +242,15 @@ class PositionsMixin:
         averages = [row.get("net_avg") for row in rows if int(row.get("net_qty") or 0)]
         average = as_float(averages[0]) if len(averages) == 1 else None
         holding = [(leg, account) for leg, account in members if account.held > 0]
-        self._position_mismatch(account_id, instrument, holding, ours, theirs, average, now)
+        self._position_mismatch(instrument, holding, ours, theirs, average, now)
 
     def _net_text(self, net: int, unit: str) -> str:
         if net == 0:
             return "nothing"
         return f"{'BUY' if net > 0 else 'SELL'} {plural(abs(net), unit)}"
 
-    def _position_mismatch(self, account_id, instrument, holding, ours, theirs, average, now) -> None:
+    def _position_mismatch(self, instrument, holding, ours, theirs, average, now) -> None:
+        account_id = holding[0][1].account_id
         first = holding[0][0]
         name = first.symbol or instrument
         unit = first.unit
@@ -262,8 +270,9 @@ class PositionsMixin:
         stops = []
         for leg, account in holding:
             side = leg.entry_side
+            where = f" on account {account.account_id}" if account.account_id != account_id else ""
             legs.append(
-                f"{leg.strategy_name or 'Strategy'} {leg.label} ({side} {plural(account.held, unit)}, entry "
+                f"{leg.strategy_name or 'Strategy'} {leg.label}{where} ({side} {plural(account.held, unit)}, entry "
                 f"{money(account.entry_avg)})"
             )
             for order in account.live_stops():
@@ -305,7 +314,8 @@ class PositionsMixin:
             f"u:{uuid.uuid4().hex}",
         )
 
-    def _position_resolved(self, account_id, instrument, flagged, theirs) -> None:
+    def _position_resolved(self, instrument, flagged, theirs) -> None:
+        account_id = flagged[0][1].account_id
         first = flagged[0][0]
         name = first.symbol or instrument
         since = flagged[0][1].broker_mismatch.get("since_ms")
