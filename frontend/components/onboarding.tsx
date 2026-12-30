@@ -8,9 +8,10 @@ import { useApi } from "@/lib/use-api";
 
 import { AuthSteps } from "./auth-card";
 import { Brand } from "./brand";
-import { ConnectBroker, CopyIcon } from "./connect-broker";
+import { ConnectBroker } from "./connect-broker";
+import { CopyIcon } from "./copy-field";
 import { queueStarPrompt } from "./github-star";
-import { OnboardingAccount } from "./onboarding-account";
+import { ConnectedAccounts } from "./onboarding-account";
 import { DomainStep } from "./onboarding-domain";
 import { MarketDataStep, useInstrumentDownload } from "./onboarding-market-data";
 import { VolrixStep } from "./onboarding-volrix";
@@ -29,6 +30,7 @@ export function Onboarding({ initialStep = "network" }: { initialStep?: Step }) 
   const [changed, setChanged] = useState<Record<number, Account>>({});
   const [added, setAdded] = useState(0);
   const [addingBroker, setAddingBroker] = useState(true);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [preferredBroker, setPreferredBroker] = useState<string | undefined>();
   const [marketOpened, setMarketOpened] = useState(initialStep === "market");
   const serverIp = useApi<{ ip: string }>("/network/public-ip");
@@ -41,6 +43,7 @@ export function Onboarding({ initialStep = "network" }: { initialStep?: Step }) 
   const simulatedIds = new Set((brokers.data ?? []).filter((broker) => broker.simulated).map((broker) => broker.id));
   const hasPaper = connected.some((account) => simulatedIds.has(account.broker));
   const ips = staticIps.data ?? [];
+  const editing = editingId !== null;
   const allLive = connected.length > 0 && connected.every((account) => account.session.status === "active");
   const used = new Set(connected.map((account) => account.static_ip_id));
   const working = ips.filter((ip) => ip.exit_ip && !ip.last_error);
@@ -56,6 +59,11 @@ export function Onboarding({ initialStep = "network" }: { initialStep?: Step }) 
 
   function remember(account: Account) {
     setChanged((current) => ({ ...current, [account.id]: account }));
+  }
+
+  function edit(id: number | null) {
+    setEditingId(id);
+    if (id === null) staticIps.reload();
   }
 
   function savedIp(ip: StaticIp) {
@@ -184,35 +192,38 @@ export function Onboarding({ initialStep = "network" }: { initialStep?: Step }) 
           <section className="auth-card onboard" aria-labelledby="auth-title">
             <div className="onboard-head">
               <h1 id="auth-title">
-                {addingBroker ? "Connect a broker" : allLive ? "You're all set" : "Log in to your brokers"}
+                {editing
+                  ? "Edit broker"
+                  : addingBroker
+                    ? "Connect a broker"
+                    : allLive
+                      ? "You're all set"
+                      : "Log in to your brokers"}
               </h1>
-              {addingBroker && skip}
+              {addingBroker && !editing && skip}
             </div>
-            <p className="lede">
-              {addingBroker
-                ? hasPaper
-                  ? "Pick your broker and paste its API keys. Your Paper account is ready for forward testing."
-                  : "Pick your broker and paste its API keys."
-                : allLive
-                  ? "Every account is logged in for today. Next, choose what to stream."
-                  : "Log in to each broker to trade from it today. Brokers end API sessions every day."}
-            </p>
-
-            {connected.length > 0 && (
-              <ul className="ip-list ip-list-connected">
-                {connected.map((account) => (
-                  <OnboardingAccount
-                    key={account.id}
-                    account={account}
-                    broker={brokers.data?.find((item) => item.id === account.broker)}
-                    onChange={remember}
-                  />
-                ))}
-              </ul>
+            {!editing && (
+              <p className="lede">
+                {addingBroker
+                  ? hasPaper
+                    ? "Pick your broker and paste its API keys. Your Paper account is ready for forward testing."
+                    : "Pick your broker and paste its API keys."
+                  : allLive
+                    ? "Every account is logged in for today. Next, choose what to stream."
+                    : "Brokers end sessions daily, so log in once each day."}
+              </p>
             )}
 
+            <ConnectedAccounts
+              accounts={connected}
+              brokers={brokers.data}
+              editingId={editingId}
+              onEdit={edit}
+              onChange={remember}
+            />
+
             {brokers.error && <Notice tone="danger">{brokers.error.message}</Notice>}
-            {addingBroker ? (
+            {editing ? null : addingBroker ? (
               brokers.data && staticIps.data ? (
                 <ConnectBroker
                   key={added}

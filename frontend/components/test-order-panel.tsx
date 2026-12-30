@@ -24,24 +24,26 @@ export function TestOrderPanel({ account, defaultSymbol, onSessionLost }: Props)
   const pending = useApi<TestOrder[]>(active ? `/accounts/${account.id}/test-orders` : null);
   const leftOpen = pending.data?.find((order) => order.state === "pending");
   const expanded = open || !!leftOpen;
+  if (!active) return null;
 
   return (
     <section className="connect-section to" aria-labelledby="to-title">
       <div className="connect-head">
         <h3 id="to-title" className="connect-title">
-          Check orders work
+          Test order
         </h3>
         {!expanded && (
-          <Button size="sm" variant="ghost" onClick={() => setOpen(true)} disabled={!active}>
-            {active ? "Try a test order" : "Log in first"}
+          <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+            Try one
           </Button>
         )}
       </div>
-      <p className="connect-help">
-        Optional. Places a real 1-share buy below the market so it stays open, then cancels it. Nothing is kept here
-        afterwards.
-      </p>
-      {expanded && active && (
+      {expanded && (
+        <p className="connect-help">
+          Places a real 1-share buy below the market so it stays open. Cancel it to finish the check.
+        </p>
+      )}
+      {expanded && (
         <TestOrderForm
           key={leftOpen?.id ?? "new"}
           account={account}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import {
   ApiError,
@@ -9,33 +9,26 @@ import {
   type AccountFunds,
   type Broker,
   type FundsRow,
-  type ScheduledLoginStatus,
   type StaticIp,
 } from "@/lib/api";
-import { formatDate, formatDateTime, formatIstMoment, formatMoney } from "@/lib/format";
+import { formatDateTime, formatIstMoment, formatMoney } from "@/lib/format";
 import { needsForce } from "@/lib/in-use";
 import { useApi } from "@/lib/use-api";
 import { useSort, type SortColumns } from "@/lib/use-sort";
 
 import { AccountForm } from "./account-form";
 import { AccountLeverageCard } from "./account-leverage";
-import { SessionPill } from "./account-status";
+import { LoginProblem, SessionPill } from "./account-status";
 import { BrokerMark } from "./broker-mark";
-import { CopyIcon } from "./connect-broker";
+import { InfoTip } from "./compact-ui";
+import { CopyIcon } from "./copy-field";
 import { ConfirmDialog, type ConfirmSpec } from "./dashboard-kit";
 import { CodeLogin } from "./login-method";
 import { staleFunds, useFunds, useShownFunds } from "./funds";
 import { SortHeader } from "./sortable";
-import { lastCheck, proxyTypeName, staticIpState } from "./static-ips";
+import { lastCheck, staticIpState } from "./static-ips";
 import { TestOrderPanel } from "./test-order-panel";
-import { Button, Notice, Skeleton, StatusPill, type Tone } from "./ui";
-
-const SCHEDULED_STATUS: Record<ScheduledLoginStatus, { tone: Tone; label: string }> = {
-  ok: { tone: "success", label: "Logged in" },
-  skipped: { tone: "neutral", label: "Skipped" },
-  failed: { tone: "danger", label: "Failed" },
-  retrying: { tone: "warning", label: "Retrying" },
-};
+import { Button, Notice, Skeleton, StatusPill } from "./ui";
 
 export function AccountDetail({
   accountId,
@@ -52,7 +45,7 @@ export function AccountDetail({
   const brokers = useApi<Broker[]>("/brokers");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string; said?: string } | null>(
     connected ? { tone: "success", text: "Logged in. The session is saved for today." } : null,
   );
   const notify = useEffectEvent((updated: Account) => onChange(updated));
@@ -94,7 +87,11 @@ export function AccountDetail({
     try {
       await call();
     } catch (error) {
-      setMessage({ tone: "danger", text: error instanceof ApiError ? error.message : "Something went wrong." });
+      setMessage(
+        error instanceof ApiError
+          ? { tone: "danger", text: error.summary, said: error.failure?.said }
+          : { tone: "danger", text: "Something went wrong." },
+      );
       account.reload();
     } finally {
       setBusy(null);
@@ -193,18 +190,21 @@ export function AccountDetail({
   const exitIp = route ? route.exit_ip : current.server_ip;
   const routeState = route ? staticIpState(route) : null;
   const schedule = current.scheduled_login;
-  const lastRun = schedule.last_status ? SCHEDULED_STATUS[schedule.last_status] : null;
+  const missedRun = schedule.last_status !== null && schedule.last_status !== "ok" ? schedule.last_message : null;
+  const problem =
+    message?.tone === "danger" ? message : !active && current.last_error ? { text: current.last_error } : null;
 
   return (
     <div className="onboard cd cd-detail">
       <header className="cd-head">
         <BrokerMark broker={current.broker} size="lg" />
         <div className="cd-title">
-          <h2>{current.label}</h2>
+          <h2>
+            {current.label}
+            <SessionPill account={current} />
+          </h2>
           <p>
-            {brokerName}
-            {current.client_id && <> · {current.client_id}</>}
-            {current.user_name && <> · {current.user_name}</>}
+            {[brokerName, current.client_id, current.user_name].filter(Boolean).join(" · ")}
           </p>
         </div>
         {!editing && (
@@ -225,9 +225,17 @@ export function AccountDetail({
                     Delete
                   </Button>
                 )}
-                <Button size="sm" onClick={() => setEditing(true)}>
-                  Edit details
-                </Button>
+                {brokerInfo && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setMessage(null);
+                      setEditing(true);
+                    }}
+                  >
+                    Edit details
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -244,13 +252,12 @@ export function AccountDetail({
           Orders are off: this account stays logged in but places no orders. Enable it from its ⋯ menu.
         </p>
       )}
-      {message && (
-        <p className={`connect-help ${message.tone === "danger" ? "text-danger" : "text-success"}`}>{message.text}</p>
-      )}
+      {!editing && message?.tone === "success" && <p className="connect-help text-success">{message.text}</p>}
+      {!editing && problem && <LoginProblem problem={problem} brokerName={brokerName} />}
 
-      {editing ? (
+      {editing && brokerInfo ? (
         <AccountForm
-          brokers={brokers.data}
+          broker={brokerInfo}
           account={current}
           onSaved={(saved) => {
             account.setData(saved);
@@ -261,29 +268,9 @@ export function AccountDetail({
         />
       ) : (
         <>
-          <section className="connect-section" aria-labelledby="cd-session">
-            <div className="connect-head">
-              <h3 id="cd-session" className="connect-title">
-                Session
-              </h3>
-              <SessionPill account={current} />
-            </div>
-            <p className="connect-help">
-              {simulated
-                ? "Always logged in. The Paper broker needs no login."
-                : active
-                  ? `Logged in until ${formatDateTime(current.session.expires_at)}. Brokers end API sessions every day.`
-                  : current.session.status === "expired"
-                    ? "The session has expired. Log in again for today."
-                    : `Log in to ${brokerName} to trade from this account today.`}
-            </p>
+          <section className="cd-session" aria-label="Session">
             {current.credentials_error && <p className="field-error">{current.credentials_error}</p>}
-            {current.last_error && (
-              <p className={active ? "connect-help text-warning" : "field-error"}>
-                {active ? "Logged in with a warning: " : "Last login failed: "}
-                {current.last_error}
-              </p>
-            )}
+            {active && current.last_error && <p className="connect-help text-warning">{current.last_error}</p>}
             {!simulated && (
               <div className="cd-buttons">
                 {canAutoLogin && (
@@ -389,111 +376,70 @@ export function AccountDetail({
                 {pasteError && <p className="field-error">{pasteError}</p>}
               </div>
             )}
-            {!simulated && (
-              <p className="connect-help">
-                {current.auto_login_enabled ? (
-                  <>
-                    Automatic login at {current.auto_login_time} IST on trading days
-                    {schedule.next_run && <> · next {formatIstMoment(schedule.next_run)}</>}
-                    {lastRun && (
-                      <>
-                        {" "}
-                        · last {schedule.last_at
-                          ? formatIstMoment(schedule.last_at)
-                          : formatDate(schedule.last_date)}:{" "}
-                        <span className={lastRun.tone === "danger" ? "text-danger" : undefined}>
-                          {lastRun.label.toLowerCase()}
-                        </span>
-                      </>
-                    )}
-                  </>
-                ) : redirectLogin || codeLogin ? (
-                  "Automatic login is off. Turn it on in Edit details."
-                ) : (
-                  "Daily login is off. Turn it on in Edit details."
-                )}
-                {" · "}Last login {formatDateTime(current.session.last_login_at)}
-              </p>
-            )}
-            {lastRun && schedule.last_message && <p className="field-hint">{schedule.last_message}</p>}
           </section>
 
           {simulated ? (
-            <section className="connect-section" aria-labelledby="cd-fills">
-              <h3 id="cd-fills" className="connect-title">
-                How orders fill
-              </h3>
+            <details className="connect-how">
+              <summary>How paper orders fill</summary>
               <ul className="plain-list conn-paper-rules connect-help">
-                <li>
-                  Orders go through the engine as at any broker: checks, freeze slicing, rate limits and order-book
-                  polling. Nothing reaches an exchange.
-                </li>
-                <li>
-                  Prices come from Volrix&apos;s own streamed market data. Only instruments in a running data stream can
-                  trade; orders for anything else are rejected.
-                </li>
-                <li>
-                  Market and triggered stop-market orders fill at the last price. Limit orders fill at their price once
-                  the last price reaches it, or at the last price if that is already better when they arrive.
-                </li>
-                <li>
-                  Orders are accepted only while the market calendar says the segment is open. After-market orders wait
-                  for the next session, IOC orders that can&apos;t fill at once are cancelled, and DAY orders still open
-                  at the close expire.
-                </li>
+                <li>Only instruments in a running data stream can trade. Prices come from that stream.</li>
+                <li>Market and triggered stop orders fill at the last price.</li>
+                <li>Limit orders fill at their price, or at the last price if that is already better.</li>
+                <li>After-market orders wait for the next session. Unfilled DAY orders expire at the close.</li>
+                <li>Nothing reaches an exchange.</li>
               </ul>
-            </section>
+            </details>
           ) : (
-            <section className="connect-section" aria-labelledby="cd-ip">
-              <div className="connect-head">
-                <h3 id="cd-ip" className="connect-title">
-                  Static IP
-                </h3>
-                {route && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => checkStaticIp(route.id)}
-                    busy={busy === "check-ip"}
-                    busyLabel="Checking…"
-                    disabled={busy !== null}
-                  >
-                    Check static IP
-                  </Button>
-                )}
-              </div>
-              <div className="ip-list ip-list-manage">
-                <div className="ip-row">
-                  <span className="ip-name">
-                    {route ? route.label : "This server"}
-                    <span className={route ? "ip-meta mono" : "ip-meta"}>
-                      {route ? `${proxyTypeName(route.type)} · ${route.host}:${route.port}` : "Detected automatically"}
-                    </span>
-                  </span>
-                  <span className="ip-address">
-                    <span className="mono">{exitIp ?? "—"}</span>
-                    {exitIp && <CopyIcon value={exitIp} label={`Copy ${exitIp}`} />}
-                  </span>
-                  <span className="ip-status">
-                    {routeState && <StatusPill tone={routeState.tone}>{routeState.label}</StatusPill>}
-                  </span>
-                </div>
-              </div>
-              {route?.last_error && <p className="field-error">{route.last_error}</p>}
-              <p className="connect-help">
-                {exitIp ? (
+            <dl className="cd-rows">
+              {active && <DetailRow label="Logged in until">{formatDateTime(current.session.expires_at)}</DetailRow>}
+              {!active && current.session.last_login_at && (
+                <DetailRow label="Last login">{formatDateTime(current.session.last_login_at)}</DetailRow>
+              )}
+              <DetailRow label="Automatic login" note={missedRun}>
+                {current.auto_login_enabled ? (
                   <>
-                    Register <span className="mono">{exitIp}</span> as the static IP in your {brokerName} API app;{" "}
-                    {brokerName} rejects orders from any other IP.
+                    {current.auto_login_time} IST
+                    {schedule.next_run && <span className="cd-muted">Next: {formatIstMoment(schedule.next_run)}</span>}
                   </>
-                ) : route ? (
-                  "The exit IP isn't known yet: check the static IP."
                 ) : (
-                  "This server's IP wasn't detected."
+                  "Off"
                 )}
-                {route && <> {lastCheck(route)}.</>} Change it in Edit details.
-              </p>
-            </section>
+              </DetailRow>
+              <DetailRow
+                label="Static IP"
+                tip={
+                  codeLogin
+                    ? undefined
+                    : `Register this IP in your ${brokerName} API app. ${brokerName} rejects orders from any other.`
+                }
+                note={route?.last_error}
+                action={
+                  route && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => checkStaticIp(route.id)}
+                      busy={busy === "check-ip"}
+                      busyLabel="Checking…"
+                      disabled={busy !== null}
+                    >
+                      Check
+                    </Button>
+                  )
+                }
+              >
+                <span className="cd-ip">
+                  <span className="mono">{exitIp ?? "Not known yet"}</span>
+                  {exitIp && <CopyIcon value={exitIp} label={`Copy ${exitIp}`} />}
+                </span>
+                <span className="cd-muted">{route ? route.label : "This server"}</span>
+                {route && routeState && (
+                  <span title={lastCheck(route)}>
+                    <StatusPill tone={routeState.tone}>{routeState.label}</StatusPill>
+                  </span>
+                )}
+              </DetailRow>
+            </dl>
           )}
 
           {!simulated && active && <FundsSection accountId={current.id} onSessionLost={account.reload} />}
@@ -514,6 +460,34 @@ export function AccountDetail({
         </>
       )}
       {forcing && <ConfirmDialog spec={forcing} onClose={() => setForcing(null)} onDone={() => undefined} />}
+    </div>
+  );
+}
+
+function DetailRow({
+  label,
+  tip,
+  note,
+  action,
+  children,
+}: {
+  label: string;
+  tip?: string;
+  note?: string | null;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="cd-row">
+      <dt>
+        {label}
+        {tip && <InfoTip label={`About ${label}`}>{tip}</InfoTip>}
+      </dt>
+      <dd>
+        {children}
+        {note && <p className="field-error">{note}</p>}
+      </dd>
+      {action && <dd className="cd-row-action">{action}</dd>}
     </div>
   );
 }

@@ -533,6 +533,12 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+
+  /** The message without the broker's own words, which are in `failure.said`. */
+  get summary(): string {
+    const said = this.failure?.said;
+    return said && this.message.endsWith(said) ? this.message.slice(0, -said.length).trim() : this.message;
+  }
 }
 
 export function toApiError(error: unknown, fallback = "Something went wrong. Try again."): ApiError {

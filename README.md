@@ -210,3 +210,5 @@ docker run --rm --network none -e DATA_DIR=/tmp/workspace -e NUMBA_CACHE_DIR=/tm
 ## License
 
 [Apache License 2.0](LICENSE). The bundled [py_lets_be_rational](core/greeks/vendor/py_lets_be_rational/LICENSE) and [py_vollib_vectorized](core/greeks/vendor/py_vollib_vectorized/LICENSE) libraries keep their MIT licenses.
+
+Broker names and logos are trademarks of their owners. They are shown only to identify each broker and are not covered by this license.
