@@ -41,6 +41,9 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
   have measured limits.
 - **MCX** order support depends on the contract quantity conversion in Volrix. A feed can
   stream an instrument even when that broker cannot route its orders through Volrix.
+  Orders go to the broker in lots or in the exchange's quantity, whichever it takes. A strategy's
+  `qty` follows the backtester instead: lots × the rupees one lot moves per point. One lot is
+  `qty=100` on GOLD and `qty=10` on GOLDM. `lots` means the same everywhere.
 - **Delta** supports BTC and ETH options and perpetuals. Its public stream and history work
   without trading credentials.
 

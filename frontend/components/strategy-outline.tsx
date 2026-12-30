@@ -9,7 +9,7 @@ import { useApi } from "@/lib/use-api";
 import { InfoTip } from "./compact-ui";
 import { Button, Switch } from "./ui";
 
-type Underlying = { name: string; segment: string; lot_size: number | null };
+type Underlying = { name: string; segment: string; lot_value: number | null };
 
 const SEGMENT_ORDER = ["NSE_FO", "BSE_FO", "MCX_FO", "NSE_EQ"];
 const DELTA_UNITS: Record<string, { size: number; unit: string }> = {
@@ -83,9 +83,9 @@ function useLotSize(symbol: string, segment: string, skip: boolean): { lotSize: 
   const result = useApi<{ results: Underlying[] }>(path);
   const matches = (result.data?.results ?? []).filter((item) => item.name.toUpperCase() === name);
   matches.sort((a, b) => SEGMENT_ORDER.indexOf(a.segment) - SEGMENT_ORDER.indexOf(b.segment));
-  const match = matches.find((item) => item.lot_size) ?? null;
+  const match = matches.find((item) => item.lot_value) ?? null;
   if (segment === "NSE_EQ") return { lotSize: 1, found: "NSE cash" };
-  return { lotSize: match?.lot_size ?? null, found: match ? match.segment.replace("_", " ") : null };
+  return { lotSize: match?.lot_value ?? null, found: match ? match.segment.replace("_", " ") : null };
 }
 
 export function LegSizes({

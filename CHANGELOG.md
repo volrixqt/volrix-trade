@@ -27,6 +27,14 @@
 
 ### Fixed
 
+- Strategy, paper and reconcile P&L was wrong on MCX contracts quoted in a different unit from their lot, for example 100 times
+  too small on GOLD and 10 times too big on GOLDM. ZINC, ALUMINIUM, LEAD, GOLDTEN, GOLDGUINEA, SILVER100, KAPAS, COTTONOIL,
+  SUNOIL and the metal minis were affected too. Saved trades are corrected; the minute-by-minute P&L curve of past days isn't.
+- A strategy that sized GOLD by quantity, as in a backtest (`qty=100`), sent 100 lots instead of 1. On these contracts
+  `getLotSize` and `qty` now match the backtester. **Before upgrading, check strategies with a fixed `qty` on them**: one GOLDM
+  lot is now `qty=10`, so `qty=100` sends 10 lots where it used to send 1. Strategies that use `lots` or `getLotSize` keep
+  their size.
+- Changing an MCX contract's lot size in Settings now also changes the quantity sent to Kotak Neo.
 - **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
   refreshed the page.
 - On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you

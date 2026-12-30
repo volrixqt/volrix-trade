@@ -28,6 +28,7 @@ from core.catalog.instrument_catalog import (
     parse_strike,
 )
 from core.catalog.instruments import INSTRUMENT_COLUMNS, INSTRUMENTS_FILE, SEGMENTS, Instrument, current_dir
+from core.catalog.lots import lot_value
 
 if TYPE_CHECKING:
     import polars as pl
@@ -108,7 +109,11 @@ class InstrumentReader:
         return pl.scan_parquet(self.path).select(columns or COLUMNS).filter(predicate).collect()
 
     def _instruments(self, frame: pl.DataFrame) -> list[Instrument]:
-        return [Instrument(*row) for row in frame.select(COLUMNS).iter_rows()]
+        rows = [Instrument(*row) for row in frame.select(COLUMNS).iter_rows()]
+        for row in rows:
+            if row.lot_size is not None:
+                row.lot_size = lot_value(row.segment, row.name, row.lot_size)
+        return rows
 
     def query(self, kind: str, value: str) -> list:
         if kind == "name":
