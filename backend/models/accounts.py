@@ -16,6 +16,7 @@ class StaticIp(Base):
     port: Mapped[int] = mapped_column(Integer)
     username: Mapped[str | None] = mapped_column(String(255))
     password: Mapped[str | None] = mapped_column(Text)
+    token: Mapped[str | None] = mapped_column(Text)
     exit_ip: Mapped[str | None] = mapped_column(String(45))
     last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     last_latency_ms: Mapped[int | None] = mapped_column(Integer)

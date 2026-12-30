@@ -11,6 +11,8 @@
   another for orders. The position check and Reconcile treat such accounts as one, and the margin total counts them once.
 - **New strategy** lists the saved strategies of all your linked Volrix accounts together, or one account at a time. You can
   filter by folder, search by folder name, and load past the first 50.
+- A static IP proxy can log in with an **access token**, sent as a `Proxy-Authorization: Bearer` header, instead of a
+  user ID and password. It works with HTTP and HTTPS proxies.
 
 ### Fixed
 
@@ -20,6 +22,7 @@
   typed after switching to another source.
 - The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
 - Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
+- Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
 
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23

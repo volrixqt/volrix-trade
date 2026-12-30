@@ -16,6 +16,7 @@ INSIDE_SERVER = (
     "Use the proxy's public or LAN address, like proxy.example.com or 203.0.113.10. Names without a dot "
     "and addresses inside this server (localhost, 127.x, 169.254.x) aren't accepted."
 )
+TOKEN_PREFIX = re.compile(r"(?:proxy-authorization:\s*)?(?:bearer(?:\s+|$))?", re.IGNORECASE)
 HOSTNAME = re.compile(rf"(?=.{{1,253}}$){HOST_LABEL}(?:\.{HOST_LABEL})*\.?")
 
 
@@ -86,6 +87,17 @@ def _clean_username(value: str | None) -> str | None:
     return username
 
 
+def _clean_token(value: str | None) -> str | None:
+    if value is None:
+        return None
+    token = TOKEN_PREFIX.sub("", value.strip())
+    if len(token) > 4096:
+        raise ValueError("Use at most 4096 characters for the access token.")
+    if not all(32 < ord(char) < 127 for char in token):
+        raise ValueError("Paste only the token. It can't contain spaces, line breaks or special characters.")
+    return token
+
+
 class StaticIpCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -95,6 +107,7 @@ class StaticIpCreate(BaseModel):
     port: int | str
     username: str | None = None
     password: str | None = None
+    token: str | None = None
 
     clean_label = field_validator("label")(_clean_label)
     clean_type = field_validator("type")(_clean_type)
@@ -105,6 +118,11 @@ class StaticIpCreate(BaseModel):
     @classmethod
     def check_username(cls, value: str | None) -> str | None:
         return _clean_username(value) or None
+
+    @field_validator("token")
+    @classmethod
+    def check_token(cls, value: str | None) -> str | None:
+        return _clean_token(value) or None
 
     @field_validator("password")
     @classmethod
@@ -121,6 +139,7 @@ class StaticIpUpdate(BaseModel):
     port: int | str | None = None
     username: str | None = None
     password: str | None = None
+    token: str | None = None
 
     @field_validator("label")
     @classmethod
@@ -146,6 +165,11 @@ class StaticIpUpdate(BaseModel):
     @classmethod
     def check_username(cls, value: str | None) -> str | None:
         return None if value is None else (_clean_username(value) or "")
+
+    @field_validator("token")
+    @classmethod
+    def check_token(cls, value: str | None) -> str | None:
+        return _clean_token(value)
 
     @field_validator("password")
     @classmethod
@@ -175,6 +199,7 @@ class StaticIpBrief(BaseModel):
 class StaticIpOut(StaticIpBrief):
     username: str | None
     password_set: bool
+    token_set: bool
     accounts: list[StaticIpUser]
     created_at: datetime
     updated_at: datetime

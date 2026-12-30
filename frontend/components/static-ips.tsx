@@ -19,6 +19,13 @@ export const PROXY_TYPES: { value: ProxyType; label: string }[] = [
   { value: "socks5", label: "SOCKS5" },
 ];
 
+type ProxyLogin = "password" | "token";
+
+const PROXY_LOGINS: { value: ProxyLogin; label: string }[] = [
+  { value: "password", label: "User ID and password" },
+  { value: "token", label: "Access token" },
+];
+
 export function proxyTypeName(type: ProxyType): string {
   return PROXY_TYPES.find((item) => item.value === type)?.label ?? type;
 }
@@ -58,9 +65,14 @@ export function StaticIpForm({
   const [port, setPort] = useState(staticIp ? String(staticIp.port) : "");
   const [username, setUsername] = useState(staticIp?.username ?? "");
   const [password, setPassword] = useState("");
+  const [chosenLogin, setChosenLogin] = useState<ProxyLogin>(staticIp?.token_set ? "token" : "password");
+  const [token, setToken] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const takesToken = type !== "socks5";
+  const login = takesToken ? chosenLogin : "password";
 
   async function save() {
     setFailure(null);
@@ -68,16 +80,25 @@ export function StaticIpForm({
     if (!label.trim()) found.label = "Enter a name for this static IP.";
     if (!host.trim()) found.host = "Enter the proxy's host name or IP address.";
     if (!/^\d+$/.test(port.trim())) found.port = "Enter a port from 1 to 65535.";
+    if (login === "token" && !token.trim() && !staticIp?.token_set) found.token = "Enter the proxy's access token.";
     setErrors(found);
     if (Object.values(found).some(Boolean)) return;
-    const body: Record<string, string> = { label, type, host, port: port.trim(), username };
-    if (password) body.password = password;
+    const body: Record<string, string> = { label, type, host, port: port.trim() };
+    if (login === "token") {
+      body.username = "";
+      if (token.trim()) body.token = token;
+    } else {
+      body.username = username;
+      body.token = "";
+      if (password) body.password = password;
+    }
     setSaving(true);
     try {
       const saved = staticIp
         ? await api<StaticIp>(`/static-ips/${staticIp.id}`, { method: "PATCH", body })
         : await api<StaticIp>("/static-ips", { body });
       setPassword("");
+      setToken("");
       onSaved(saved);
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
@@ -149,28 +170,64 @@ export function StaticIpForm({
           error={errors.port}
         />
       </div>
-      <div className="field-pair">
+      {takesToken && (
+        <div className="field">
+          <span className="field-label" id={`${prefix}-login-label`}>
+            Login
+          </span>
+          <div className="choice-grid" role="radiogroup" aria-labelledby={`${prefix}-login-label`}>
+            {PROXY_LOGINS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="radio"
+                aria-checked={login === item.value}
+                className="choice"
+                onClick={() => setChosenLogin(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {login === "token" ? (
         <TextField
-          id={`${prefix}-username`}
-          label="User ID"
-          hint="Leave empty if the proxy doesn't ask for one."
+          id={`${prefix}-token`}
+          label="Access token"
+          hint="Your proxy provider may call it an API key. Volrix sends it as “Proxy-Authorization: Bearer”."
+          type="password"
           autoComplete="off"
           spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          error={errors.username}
+          placeholder={staticIp?.token_set ? "Saved · enter a new value to replace it" : undefined}
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          error={errors.token}
         />
-        <TextField
-          id={`${prefix}-password`}
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          placeholder={staticIp?.password_set ? "Saved · enter a new value to replace it" : undefined}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          error={errors.password}
-        />
-      </div>
+      ) : (
+        <div className="field-pair">
+          <TextField
+            id={`${prefix}-username`}
+            label="User ID"
+            hint="Leave empty if the proxy doesn't ask for one."
+            autoComplete="off"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            error={errors.username}
+          />
+          <TextField
+            id={`${prefix}-password`}
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            placeholder={staticIp?.password_set ? "Saved · enter a new value to replace it" : undefined}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            error={errors.password}
+          />
+        </div>
+      )}
       <p className="field-hint">
         When you add a static IP or change how to reach it, Volrix checks it: it asks an IP echo service through the
         proxy and shows the IP brokers will see.

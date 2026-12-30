@@ -117,6 +117,7 @@ export type StaticIpUser = {
 export type StaticIp = StaticIpBrief & {
   username: string | null;
   password_set: boolean;
+  token_set: boolean;
   accounts: StaticIpUser[];
   created_at: string;
   updated_at: string;
