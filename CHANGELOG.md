@@ -7,6 +7,8 @@
 - Zerodha Kite accounts can log in with **kite-cli**: your Kite user ID, password and verification code, through the
   same API as Zerodha's kite-cli. It needs no Kite Connect app. Log in with a code each day, or save your password and
   TOTP key for automatic login. Existing accounts keep using their Kite Connect app.
+- You can add the same Zerodha Kite user ID again with a different API key, for example one app for market data and
+  another for orders. The position check and Reconcile treat such accounts as one, and the margin total counts them once.
 - **New strategy** lists the saved strategies of all your linked Volrix accounts together, or one account at a time. You can
   filter by folder, search by folder name, and load past the first 50.
 

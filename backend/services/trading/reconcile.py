@@ -9,6 +9,7 @@ from fastapi import Request
 
 from core.catalog import delta_products
 
+from ...database import accounts as account_queries
 from ...database import reconcile as queries
 from ...database.session import Db
 from ...models import BrokerAccount, Leg
@@ -138,10 +139,18 @@ async def _open_legs(db: Db) -> dict[int, Holdings]:
     return out
 
 
-def _leg_totals(holdings: Holdings | None) -> dict[tuple[str, str | None], int]:
+def _merged(parts: list[Holdings]) -> Holdings:
+    out: Holdings = {}
+    for part in parts:
+        for key, items in part.items():
+            out.setdefault(key, []).extend(items)
+    return out
+
+
+def _leg_totals(holdings: Holdings) -> dict[tuple[str, str | None], int]:
     return {
         key: sum(item.lots if item.side == "buy" else -item.lots for item in items)
-        for key, items in (holdings or {}).items()
+        for key, items in holdings.items()
     }
 
 
@@ -173,7 +182,9 @@ async def _reconcile(
     for account_id, message in expired.items():
         await expire_session(request, db, account_id, message)
     await _mark_ours(db, [books[(account.id, "orders")] for account in accounts])
-    ours = await _our_orders(db, [account.id for account in accounts], day)
+    same = await account_queries.same_logins(db)
+    logins = {account.id: same.get(account.id, [account.id]) for account in accounts}
+    ours = await _our_orders(db, sorted({i for ids in logins.values() for i in ids}), day)
     legs = await _open_legs(db)
     await db.commit()
     today = today_ist()
@@ -201,16 +212,17 @@ async def _reconcile(
                 ReconcileOut(**envelope, day=day, positions_compared=False, problems=0, counts={}, lines=[])
             )
             continue
+        holdings = _merged([legs.get(i, {}) for i in logins[account.id]])
         out.append(
             reconcile(
                 account=envelope,
                 positions=[row.model_dump() for row in positions.positions],
                 orders=[row.model_dump() for row in orders.orders],
-                ours=ours.get(account.id, []),
+                ours=[order for i in logins[account.id] for order in ours.get(i, [])],
                 day=day,
                 today=today,
-                legs=_leg_totals(legs.get(account.id)),
-                holdings=legs.get(account.id),
+                legs=_leg_totals(holdings),
+                holdings=holdings,
                 value_points=points,
             )
         )

@@ -85,8 +85,11 @@ async def _save_login(request: AppSource, db: AsyncSession, account_id: int, cal
         raise
     account = await get_account(db, account_id)
     if session.client_id:
+        credentials = vault(request).decrypt(account.credentials)
         try:
-            await _ensure_not_duplicate(request, db, account.broker, {}, account.id, session.client_id)
+            await _ensure_not_duplicate(
+                request, db, account.broker, credentials, account.id, session.client_id
+            )
         except FieldErrors as exc:
             message = next(iter(exc.fields.values()))
             account.last_error = f"{message} Delete one of the two accounts."

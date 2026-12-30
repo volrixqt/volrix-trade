@@ -29,6 +29,11 @@ means Volrix suggests the feed during setup. Backup feeds can be selected manual
   of Zerodha's [kite-cli](https://github.com/zerodha/kite-cli), and needs no app. Volrix doesn't
   save the password unless you turn on automatic login, which also needs external TOTP.
   Sessions end around 06:00 IST with either method.
+  You can add the same Kite user ID more than once if each account has its own API key, for example one
+  app for market data and another for orders. Kite's stream limit (3 connections of 3,000 instruments)
+  is per API key. These accounts share one set of funds, orders and positions at Zerodha, so Volrix
+  checks their positions together and counts their margin once in the total. If both log in
+  automatically, give them login times a few minutes apart so they don't send the same TOTP code.
 - **FYERS** supplies historical OI. Volrix ignores OI from its live feed.
   Subscription capacity depends on the plan.
 - **Upstox** samples updates roughly once per second. **5paisa** stream limits are provisional.

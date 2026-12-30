@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from brokers import BROKERS
 from core.trading.orders import CANCELLING
 
+from ...database import accounts as account_queries
 from ...database import orders as queries
 from ...database.session import ReadSessionLocal, utcnow
 from ..access.crypto import VaultError
@@ -29,6 +30,7 @@ async def account_access(app: FastAPI, data: dict[str, Any]) -> dict[str, Any]:
             if account and account.static_ip_id
             else None
         )
+        same_login = (await account_queries.same_logins(db)).get(account_id, [])
     if account is None:
         return {"ok": False, "error": "This broker account doesn't exist.", "kind": "not_found"}
     name = BROKERS[account.broker].spec.name
@@ -53,6 +55,7 @@ async def account_access(app: FastAPI, data: dict[str, Any]) -> dict[str, Any]:
         "credentials": credentials,
         "route": route.to_dict() if route else None,
         "settings": account.settings or {},
+        "same_login": same_login,
         "session": {
             "access_token": session["access_token"],
             "expires_at": account.session_expires_at.isoformat(),
