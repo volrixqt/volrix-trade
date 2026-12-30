@@ -203,7 +203,7 @@ docker run --rm --network none -e DATA_DIR=/tmp/workspace -e NUMBA_CACHE_DIR=/tm
 
 ## Privacy, security and feedback
 
-- **Privacy:** usage statistics are **off** unless you turn them on in **Settings**. Even then, only counts and timings of broker calls are sent; never credentials, symbols, orders or code ([details](docs/telemetry.md)).
+- **Privacy:** each install is counted once a day with a random ID and its version; you can turn this off in **Settings**. Usage statistics are **off** unless you turn them on there. Even then, only counts and timings of broker calls are sent; never credentials, symbols, orders or code ([details](docs/telemetry.md)).
 - **Security issues:** report them privately through GitHub's security advisories or to [hello@volrix.ai](mailto:hello@volrix.ai).
 - **Bugs and ideas:** open a GitHub issue. Remove credentials, account IDs and logs first.
 

@@ -11,7 +11,7 @@ import { Button, Card, Notice, Skeleton, Switch } from "./ui";
 export const USAGE_DOCS_URL = "https://github.com/volrixqt/volrix-trade/blob/main/docs/telemetry.md";
 
 const USAGE_SUMMARY =
-  "Optional and off by default. If you turn it on, Volrix receives hourly counts by broker, response times and errors with a random installation ID. Reports exclude credentials, strategy code and order details.";
+  "Usage statistics are off by default. If you turn them on, Volrix receives hourly counts by broker, response times and errors with a random installation ID. Reports exclude credentials, strategy code and order details.";
 
 function pretty(body: string): string {
   try {
@@ -32,13 +32,13 @@ export function useUsageSwitch() {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  async function set(enabled: boolean) {
+  async function set(enabled: boolean, path = "/settings/telemetry") {
     setSaving(true);
     setFailure(null);
     try {
-      settings.setData(await api<TelemetrySettings>("/settings/telemetry", { method: "PUT", body: { enabled } }));
+      settings.setData(await api<TelemetrySettings>(path, { method: "PUT", body: { enabled } }));
     } catch (error) {
-      setFailure(toApiError(error, "Couldn't change usage statistics. Try again.").message);
+      setFailure(toApiError(error, "Couldn't save this setting. Try again.").message);
     } finally {
       setSaving(false);
     }
@@ -86,7 +86,7 @@ export function UsageCard() {
             id="usage-enabled"
             checked={data.enabled}
             disabled={saving}
-            onChange={set}
+            onChange={(enabled) => set(enabled)}
             label="Send anonymous usage statistics"
             description="Turning it off stops sending at once and clears the counts and any unsent reports."
           />
@@ -138,10 +138,18 @@ export function UsageCard() {
               <p className="field-hint">
                 {data.enabled
                   ? "Nothing sent yet. The first report goes a few minutes after the first full hour ends."
-                  : "Nothing is sent while this is off."}
+                  : "No reports are sent while usage statistics are off."}
               </p>
             )}
           </details>
+          <Switch
+            id="install-count"
+            checked={data.install_count.enabled}
+            disabled={saving}
+            onChange={(enabled) => set(enabled, "/settings/telemetry/install")}
+            label="Count this install"
+            description="Sends this install's random ID and the app version once a day."
+          />
         </div>
       )}
     </Card>

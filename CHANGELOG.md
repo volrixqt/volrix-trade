@@ -12,6 +12,11 @@
 
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
 
+### Changed
+
+- Volrix counts installs once a day with a random ID and the app version. Turn it off in **Settings → Usage
+  statistics → Count this install** ([details](docs/telemetry.md#install-count)).
+
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23
 
 ### Changed
