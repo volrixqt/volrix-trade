@@ -7,6 +7,8 @@
 - Zerodha Kite accounts can log in with **kite-cli**: your Kite user ID, password and verification code, through the
   same API as Zerodha's kite-cli. It needs no Kite Connect app. Log in with a code each day, or save your password and
   TOTP key for automatic login. Existing accounts keep using their Kite Connect app.
+- **New strategy** lists the saved strategies of all your linked Volrix accounts together, or one account at a time. You can
+  filter by folder, search by folder name, and load past the first 50.
 
 ### Fixed
 
@@ -15,6 +17,7 @@
 - On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you
   typed after switching to another source.
 - The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
+- Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
 
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23

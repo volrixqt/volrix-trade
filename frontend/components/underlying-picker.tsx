@@ -81,7 +81,6 @@ export function UnderlyingPicker({
 
   useEffect(() => {
     if (!open) return;
-    search.current?.focus();
     function away(event: PointerEvent) {
       const target = event.target as Node;
       if (!button.current?.contains(target) && !panel.current?.contains(target)) setOpen(false);
@@ -146,7 +145,7 @@ export function UnderlyingPicker({
         <p className="field-error">{`${unknown.join(", ")} isn't in today's instrument lists; choose one from the list.`}</p>
       )}
       {open && (
-        <Floating anchor={button} panel={panel} placement="below-start">
+        <Floating anchor={button} panel={panel} placement="below-start" initialFocus={search}>
           {(style) => (
             <div className="und-panel" ref={panel} style={style}>
               <input

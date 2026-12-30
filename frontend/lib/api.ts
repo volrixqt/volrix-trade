@@ -2188,9 +2188,9 @@ export const volrixApi = {
   setChat: (id: number, mode: VolrixChatMode) =>
     api<VolrixAccount>(`/volrix/accounts/${id}/chat`, { method: "PUT", body: { mode } }),
   chatActions: (limit = 50) => api<VolrixChatActions>(`/volrix/chat/actions?limit=${limit}`),
-  strategies: (id: number, search = "") =>
+  strategies: (id: number, search = "", { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {}) =>
     api<VolrixStrategies>(
-      `/volrix/accounts/${id}/strategies?limit=50${search ? `&search=${encodeURIComponent(search)}` : ""}`,
+      `/volrix/accounts/${id}/strategies?limit=${limit}&offset=${offset}${search ? `&search=${encodeURIComponent(search)}` : ""}`,
     ),
   draftFromFile: (text: string) => api<StrategyDrafts>("/volrix/drafts/file", { body: { text } }),
   draftFromLink: (url: string) => api<StrategyDrafts>("/volrix/drafts/link", { body: { url } }),

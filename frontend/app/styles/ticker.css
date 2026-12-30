@@ -529,8 +529,8 @@
 
 .tkp-panel {
   width: 24rem;
-  max-width: calc(100vw - 1rem);
-  max-height: 26rem;
+  max-width: calc(100% - 1rem);
+  max-height: min(26rem, 45vh);
 }
 
 .tkp-search {
@@ -569,6 +569,34 @@
 
 .tkp-option {
   align-items: center;
+}
+
+.tkp-panel .und-list {
+  outline: none;
+}
+
+.tkp-panel .und-list:first-child {
+  padding-top: 0.3rem;
+}
+
+.tkp-option :is(.und-name, .und-detail) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tkp-option .und-detail {
+  flex: none;
+  max-width: 60%;
+}
+
+.tkp-option .und-check {
+  flex: none;
+}
+
+.tkp-option .und-name + .und-check {
+  margin-left: auto;
 }
 
 .tkp-tag {
