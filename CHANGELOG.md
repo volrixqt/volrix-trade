@@ -10,6 +10,11 @@
 
 ### Fixed
 
+- **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
+  refreshed the page.
+- On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you
+  typed after switching to another source.
+- The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
 
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23

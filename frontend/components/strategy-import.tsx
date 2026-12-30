@@ -14,7 +14,7 @@ import { formatDate } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 
 import { InfoTip, Segmented } from "./compact-ui";
-import { CodeIcon, FileIcon, LinkIcon, UserIcon } from "./icons";
+import { CodeIcon, FileIcon, LinkIcon, SearchIcon, UserIcon } from "./icons";
 import { timeframeLabel } from "./strategy-list";
 import { Button, Skeleton } from "./ui";
 import { useVolrixConnect, VolrixMark } from "./volrix-accounts";
@@ -33,6 +33,29 @@ const RETURN_TO = "/strategies/new";
 
 function errorText(reason: unknown, fallback: string): string {
   return reason instanceof ApiError ? reason.message : fallback;
+}
+
+/** False once the user has left this source, so a slow import can't replace what they are doing now. */
+function useOnScreen() {
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+  return onScreen;
+}
+
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p className="field-error" role="alert">
+      {message}{" "}
+      <button type="button" className="link-button" onClick={onRetry}>
+        Retry
+      </button>
+    </p>
+  );
 }
 
 function draftMeta(draft: StrategyDraft): string {
@@ -65,6 +88,7 @@ function DraftList({ drafts, onPick }: { drafts: StrategyDraft[]; onPick: (draft
 
 function FileSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const onScreen = useOnScreen();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -81,6 +105,7 @@ function FileSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void }) {
     setBusy(true);
     try {
       const { drafts } = await volrixApi.draftFromFile(await picked.text());
+      if (!onScreen.current) return;
       const usable = drafts.filter((draft) => !draft.problem);
       if (drafts.length === 1 && usable.length === 1) onDraft(usable[0]);
       else if (drafts.length === 1) setError(drafts[0].problem);
@@ -142,25 +167,30 @@ function FileSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void }) {
 function AccountStrategyRow({
   strategy,
   account,
+  fetching,
+  onFetching,
   onDraft,
 }: {
   strategy: VolrixStrategy;
   account: VolrixAccount;
+  fetching: string | null;
+  onFetching: (id: string | null) => void;
   onDraft: (draft: StrategyDraft) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const onScreen = useOnScreen();
   const [error, setError] = useState<string | null>(null);
   async function use() {
-    setBusy(true);
+    onFetching(strategy.id);
     setError(null);
     try {
       const { drafts } = await volrixApi.draftFromAccount(account.id, strategy.id);
+      if (!onScreen.current) return;
       if (drafts[0]?.problem) setError(drafts[0].problem);
       else if (drafts[0]) onDraft(drafts[0]);
     } catch (reason) {
       setError(errorText(reason, "Couldn't fetch this strategy."));
     } finally {
-      setBusy(false);
+      onFetching(null);
     }
   }
   const meta = [
@@ -178,7 +208,13 @@ function AccountStrategyRow({
           {error ?? (meta || "No market set")}
         </span>
       </span>
-      <Button size="sm" onClick={() => void use()} busy={busy} busyLabel="Fetching…">
+      <Button
+        size="sm"
+        onClick={() => void use()}
+        busy={fetching === strategy.id}
+        busyLabel="Fetching…"
+        disabled={fetching !== null}
+      >
         Use
       </Button>
     </li>
@@ -194,7 +230,9 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [data, setData] = useState<{ key: string; result: VolrixStrategies | null; error: string | null } | null>(null);
-  const key = account ? `${account.id}:${query}` : null;
+  const [attempt, setAttempt] = useState(0);
+  const [fetching, setFetching] = useState<string | null>(null);
+  const key = account ? `${account.id}:${query}:${attempt}` : null;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -215,7 +253,7 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
   }, [account, key, query]);
 
   if (accounts.loading && !accounts.data) return <Skeleton lines={3} />;
-  if (accounts.error) return <p className="field-error">{accounts.error.message}</p>;
+  if (accounts.error) return <LoadError message={accounts.error.message} onRetry={accounts.reload} />;
   if (!account) {
     return (
       <div className="import-panel import-connect">
@@ -255,14 +293,18 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
             {account.name ? `${account.name} · ${account.email}` : account.email}
           </span>
         )}
-        <input
-          type="search"
-          className="import-search"
-          placeholder="Search your strategies"
-          aria-label="Search your strategies"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <label className="strat-search import-search">
+          <SearchIcon size={14} />
+          <input
+            type="search"
+            placeholder="Search your strategies"
+            aria-label="Search your strategies"
+            autoComplete="off"
+            spellCheck={false}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
       </div>
       {account.needs_reconnect && (
         <p className="field-error">
@@ -272,7 +314,7 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
           </button>
         </p>
       )}
-      {current?.error && <p className="field-error">{current.error}</p>}
+      {current?.error && <LoadError message={current.error} onRetry={() => setAttempt((value) => value + 1)} />}
       {!current && <Skeleton lines={3} />}
       {current?.result && items.length === 0 && (
         <p className="import-count">
@@ -282,7 +324,14 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
       {items.length > 0 && (
         <ul className="import-list">
           {items.map((strategy) => (
-            <AccountStrategyRow key={strategy.id} strategy={strategy} account={account} onDraft={onDraft} />
+            <AccountStrategyRow
+              key={strategy.id}
+              strategy={strategy}
+              account={account}
+              fetching={fetching}
+              onFetching={setFetching}
+              onDraft={onDraft}
+            />
           ))}
         </ul>
       )}
@@ -296,6 +345,7 @@ function AccountSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void })
 }
 
 function LinkSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void }) {
+  const onScreen = useOnScreen();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -310,6 +360,7 @@ function LinkSource({ onDraft }: { onDraft: (draft: StrategyDraft) => void }) {
     setError(null);
     try {
       const { drafts } = await volrixApi.draftFromLink(url.trim());
+      if (!onScreen.current) return;
       if (drafts[0]?.problem) setError(drafts[0].problem);
       else if (drafts[0]) onDraft(drafts[0]);
     } catch (reason) {

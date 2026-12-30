@@ -563,6 +563,10 @@
   font-size: 0.85rem;
 }
 
+.tkp-search input:focus-visible {
+  box-shadow: none;
+}
+
 .tkp-option {
   align-items: center;
 }
