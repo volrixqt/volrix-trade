@@ -7,7 +7,7 @@ import { formatCount, formatDateTime, formatIstMoment, formatMoney } from "@/lib
 import type { SortTable } from "@/lib/use-sort";
 
 import { BrokerMark } from "./broker-mark";
-import { CopyIcon } from "./connect-broker";
+import { CopyIcon } from "./copy-field";
 import { fundsProblem, hasFunds, staleFunds, useShownFunds } from "./funds";
 import { useMtm } from "./mtm-dialog";
 import { SortButton, SortHeader } from "./sortable";

@@ -14,6 +14,14 @@
 - A static IP proxy can log in with an **access token**, sent as a `Proxy-Authorization: Bearer` header, instead of a
   user ID and password. It works with HTTP and HTTPS proxies.
 - **Kotak Neo** accounts can place MCX orders. Update the instrument lists once after upgrading to turn them on.
+- Brokers show their own logos instead of initials.
+- You can edit a broker's details right where its login failed, while adding it or during setup, instead of finishing first
+  and opening the account.
+
+### Changed
+
+- The broker account page and the forms to add or edit a broker are shorter. Help is behind the ⓘ next to each field, and the
+  static IP is a dropdown.
 
 ### Fixed
 
@@ -23,6 +31,7 @@
   typed after switching to another source.
 - The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
 - Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
+- Changing the login details of an account clears its last failed login, so it no longer shows an error you have fixed.
 - A failed Kotak Neo login shows Kotak's own reason, for example that TOTP isn't registered. It used to say only that the
   login service had a problem.
 - Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.

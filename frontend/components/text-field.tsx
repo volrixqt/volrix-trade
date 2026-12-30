@@ -2,12 +2,15 @@
 
 import { useState, type InputHTMLAttributes } from "react";
 
+import { InfoTip } from "./compact-ui";
 import { EyeIcon } from "./icons";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "id"> & {
   id: string;
   label: string;
   hint?: string;
+  /** Help shown only when asked for, next to the label. */
+  tip?: string;
   error?: string;
 };
 
@@ -42,7 +45,17 @@ export function EyeButton({ id, label, shown, saved, disabled, busy, onToggle }:
   );
 }
 
-export function TextField({ id, label, hint, error, ...input }: Props) {
+export function FieldLabel({ htmlFor, label, tip }: { htmlFor: string; label: string; tip?: string }) {
+  if (!tip) return <label htmlFor={htmlFor}>{label}</label>;
+  return (
+    <span className="field-label">
+      <label htmlFor={htmlFor}>{label}</label>
+      <InfoTip label={`About ${label}`}>{tip}</InfoTip>
+    </span>
+  );
+}
+
+export function TextField({ id, label, hint, tip, error, ...input }: Props) {
   const [shown, setShown] = useState(false);
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
@@ -61,7 +74,7 @@ export function TextField({ id, label, hint, error, ...input }: Props) {
   );
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <FieldLabel htmlFor={id} label={label} tip={tip} />
       {input.type === "password" ? (
         <div className="eye-input">
           {field}
