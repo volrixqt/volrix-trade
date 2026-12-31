@@ -4,7 +4,7 @@ import copy
 import datetime
 
 from strategy.sdk.base.strategy_common import DELTA_PICKS, PREMIUM_PICKS
-from strategy.sdk.base.support import CASH_CLOSE, resolve_asof
+from strategy.sdk.base.support import CASH_CLOSE, calendar_dte, resolve_asof
 
 _BY_MONEYNESS = {"strike": False, "moneyness": False, "moneyness fut": True}
 _BY_CHAIN = ((PREMIUM_PICKS, "_strikeBasedonPremium"), (DELTA_PICKS, "_strikeBasedonDelta"))
@@ -217,6 +217,10 @@ class StrategySelectionMixin:
         self._check_underlying(underlying)
         return self._data.calculateDTE(expType=expType, expNo=expNo)
 
+    def calculateCalendarDTE(self, expType, expNo, underlying=None):
+        self._check_underlying(underlying)
+        return calendar_dte(self._data.getExpiry(expType=expType, expNo=expNo), self.currentDay)
+
     def calculateDFE(self, expType):
         return self._data.calculateDFE(expType=expType)
 
@@ -322,6 +326,9 @@ class StrategySelectionMixin:
 
     def calculate_days_to_expiry(self, expiry_type, expiry_number):
         return self.calculateDTE(expType=expiry_type, expNo=expiry_number)
+
+    def calculate_calendar_days_to_expiry(self, expiry_type, expiry_number):
+        return self.calculateCalendarDTE(expType=expiry_type, expNo=expiry_number)
 
     def calculate_days_from_expiry(self, expiry_type):
         return self.calculateDFE(expType=expiry_type)

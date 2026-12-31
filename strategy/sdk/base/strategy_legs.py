@@ -61,6 +61,9 @@ class StrategyLegsMixin:
     def update_leg_stop_loss(self, leg_name, stop_loss_value):
         return self.TrailLegSL(legName=leg_name, SLvalue=stop_loss_value)
 
+    def trail_leg_sl(self, leg_name, stop_loss_value):
+        return self.TrailLegSL(legName=leg_name, SLvalue=stop_loss_value)
+
     def squareoffLeg(self, legName):
         for leg in self.getLEGIDs(legName=legName):
             if leg in self._Legs:

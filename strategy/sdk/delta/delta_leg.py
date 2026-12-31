@@ -318,6 +318,14 @@ class DeltaLegHandler(LegHandler):
         expiry = self.selectedExpiry
         return (expiry.date() - self._clock().date()).days if expiry else None
 
+    @property
+    def entry_calendar_DTE(self):
+        return self.entry_DTE
+
+    @property
+    def calendar_DTE(self):
+        return self.DTE
+
     def _entry_greek(self, name):
         if self.segment != "OPT":
             return None

@@ -91,7 +91,11 @@ self.addLeg(
   `by` also takes `strike` (a step count on index options, the strike price on stocks and Delta),
   `premium near`, `delta near` and so on.
 - `self.getATM()` is the ATM strike, `self.getExpiry("weekly", 0)` the expiry,
-  `self.calculateDTE("weekly", 0)` the days to it, `self.getLotSize` the lot size.
+  `self.calculateDTE("weekly", 0)` the trading days to it, `self.getLotSize` the lot size.
+- `self.calculateCalendarDTE("weekly", 0)` counts every day to the expiry, weekends and holidays included. On a Friday
+  with a Tuesday expiry it returns 4 where `calculateDTE` returns 2. Both are 0 on expiry day. On a leg,
+  `leg.calendar_DTE` and `leg.entry_calendar_DTE` are the calendar-day forms of `leg.DTE` and `leg.entry_DTE`. On Delta
+  all of them count calendar days.
 - `lots` and `qty` are different: `lots=1` is one lot, and `qty` is lots × `self.getLotSize`. On MCX, as in the
   backtester, `getLotSize` is the rupees one lot moves per point, not the exchange quantity: one lot is `qty=100` on
   GOLD, `qty=10` on GOLDM (a 100 g contract) and `qty=5000` on ZINC. Prefer `lots`.
@@ -102,6 +106,9 @@ self.addLeg(
 - `self.squareoffLeg("CE")` exits one leg; `self.square_off_all_positions(remark="…")` exits all.
 - An intraday strategy (`params.intraday` true, the default) is squared off at the session's end
   anyway; set your own earlier exit time if you want one.
+- `self.stop_backtest()` (or `self.finish`) stops the strategy's code until the next trading day. It doesn't exit
+  anything itself, so square off first.
+- `self.trail_leg_sl("CE", 90)` moves the stop of the leg named `CE`.
 
 ## Delta Exchange (BTC, ETH)
 

@@ -6,7 +6,9 @@ import math
 
 from strategy.sdk.base.support import (
     CONTINUOUS_SUFFIXES,
+    calendar_dte,
     contract_dte,
+    contract_expiry,
     epoch_ms,
     field,
     is_option_symbol,
@@ -1451,6 +1453,16 @@ class LegHandler:
     @property
     def DTE(self):
         return contract_dte(self._strategy._data, self.symbol, self._strategy.currentCandle)
+
+    @property
+    def entry_calendar_DTE(self):
+        if self._entry_Time is None:
+            return None
+        return calendar_dte(contract_expiry(self.symbol), dt.datetime.fromisoformat(self._entry_Time))
+
+    @property
+    def calendar_DTE(self):
+        return calendar_dte(contract_expiry(self.symbol), self._strategy.currentCandle)
 
     @property
     def is_open(self):

@@ -104,6 +104,9 @@ class StrategyCallbacksMixin:
     def finish(self):
         self._run = False
 
+    def stop_backtest(self):
+        return self.finish
+
     def _reject_order_in_new_day(self, action):
         refused = bool(self.__dict__.get("_in_on_new_day"))
         if refused:

@@ -363,6 +363,9 @@ class DeltaStrategy(Strategy):
     def calculateDTE(self, expType="daily", expNo=0):
         return self._data.calculateDTE(expType, expNo)
 
+    def calculateCalendarDTE(self, expType="daily", expNo=0):
+        return self.calculateDTE(expType, expNo)
+
     def calculateDFE(self, expType):
         return self._data.calculateDFE(expType)
 
