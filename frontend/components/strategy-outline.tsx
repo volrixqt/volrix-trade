@@ -23,43 +23,86 @@ function plural(count: number, one: string, many = `${one}s`): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
 }
 
-function inputValue(name: string, extra: Record<string, unknown>, inputs: OutlineInput[]): unknown {
-  if (name in extra) return extra[name];
-  return inputs.find((item) => item.name === name)?.default;
-}
+type Amount = { given: boolean; value: number | null; perLot: boolean; expression: string | null; from: string | null };
 
-function amountOf(amount: OutlineAmount, extra: Record<string, unknown>, inputs: OutlineInput[]) {
-  if (!amount) return { known: false, value: null as number | null, expression: null as string | null };
-  if (typeof amount.value === "number") return { known: true, value: amount.value, expression: null };
-  if (amount.input) {
-    const value = inputValue(amount.input, extra, inputs);
-    if (typeof value === "number" && Number.isFinite(value)) return { known: true, value, expression: null };
+const NOT_GIVEN: Amount = { given: false, value: null, perLot: false, expression: null, from: null };
+
+function amountOf(amount: OutlineAmount, extra: Record<string, unknown>, inputs: OutlineInput[]): Amount {
+  if (!amount) return NOT_GIVEN;
+  const perLot = amount.lot_sizes !== undefined;
+  const count = amount.value ?? amount.lot_sizes ?? amount.times ?? 1;
+  const unknown = { given: true, value: null, perLot, expression: amount.expression ?? "…", from: null };
+  if (!amount.input) {
+    return amount.value !== undefined || perLot ? { ...unknown, value: count, expression: null } : unknown;
   }
-  return { known: false, value: null, expression: amount.expression ?? "…" };
+  const input = inputs.find((item) => item.name === amount.input);
+  const set = extra[amount.input] !== undefined;
+  if (!set && (!input || input.required || input.expression)) return unknown;
+  const value = set ? extra[amount.input] : input?.default;
+  if (value === null && amount.times === undefined && !perLot) return NOT_GIVEN;
+  if (typeof value !== "number" || !Number.isFinite(value)) return unknown;
+  return { given: true, value: value * count, perLot, expression: null, from: amount.input };
 }
 
-type LegSize = { lots: number | null; units: number | null; from: string | null; unknown: string | null };
+type LegSize = {
+  lots: number | null;
+  units: number | null;
+  from: string | null;
+  unknown: string | null;
+  refused: string | null;
+};
 
+const NO_SIZE: LegSize = { lots: null, units: null, from: null, unknown: null, refused: null };
+
+function wholeOf(value: number): number | null {
+  const rounded = Math.round(value);
+  return Math.abs(value - rounded) < 1e-9 ? rounded : null;
+}
+
+function refused(from: string | null, reason: string): LegSize {
+  return { ...NO_SIZE, from, refused: reason };
+}
+
+/** The size a leg sends, read the way the strategy reads it: addLeg uses lots before qty, placeOrder qty before lots. */
 export function legSize(
   leg: OutlineLeg,
   lotSize: number | null,
   extra: Record<string, unknown>,
   inputs: OutlineInput[],
+  delta = false,
 ): LegSize {
   const lots = amountOf(leg.lots, extra, inputs);
   const qty = amountOf(leg.qty, extra, inputs);
-  if (lots.known && lots.value && lots.value > 0) {
-    return { lots: lots.value, units: null, from: leg.lots?.input ?? null, unknown: null };
-  }
-  if (qty.known && qty.value && qty.value > 0) {
-    if (lotSize && Number.isInteger(qty.value / lotSize)) {
-      return { lots: qty.value / lotSize, units: null, from: leg.qty?.input ?? null, unknown: null };
+  const qtyFirst = leg.kind === "order" && !delta;
+  if (qtyFirst && !qty.given && !lots.given) return refused(null, "It has no qty or lots");
+  const lotsUsed = lots.given && !(qtyFirst ? qty.given : lots.value === 0);
+  const unit = delta ? "contracts" : "lots";
+  if (delta && lotsUsed && qty.given) {
+    if (lots.value === null || qty.value === null) return { ...NO_SIZE, unknown: lots.expression ?? qty.expression };
+    if (qty.perLot ? qty.value !== lots.value : lotSize && Math.abs(qty.value / lotSize - lots.value) > 1e-9) {
+      return refused(null, "Its qty and lots don't match");
     }
-    return { lots: null, units: qty.value, from: leg.qty?.input ?? null, unknown: null };
   }
-  const expression = (!lots.known && lots.expression) || (!qty.known && qty.expression);
-  if (expression) return { lots: null, units: null, from: null, unknown: expression };
-  return { lots: 1, units: null, from: null, unknown: null };
+  if (lotsUsed) {
+    if (lots.value === null) return { ...NO_SIZE, unknown: lots.expression };
+    if (lots.perLot && lotSize === null) return { ...NO_SIZE, unknown: "the lot size" };
+    const count = wholeOf(lots.perLot ? lots.value * (lotSize ?? 1) : lots.value);
+    if (count === null || count <= 0) {
+      return refused(lots.from, `${formatCount(lots.value)} isn't a whole number of ${unit} above 0`);
+    }
+    return { ...NO_SIZE, lots: count, from: lots.from };
+  }
+  if (!qty.given) {
+    return lots.given ? refused(lots.from, "lots=0 needs a qty") : { ...NO_SIZE, lots: 1 };
+  }
+  if (qty.value === null) return { ...NO_SIZE, unknown: qty.expression };
+  if (qty.value === 0 && !qtyFirst && !delta && !lots.given) return { ...NO_SIZE, lots: 1, from: qty.from };
+  if (qty.value <= 0) return refused(qty.from, "Its qty isn't above 0");
+  const count = wholeOf(qty.perLot ? qty.value : lotSize ? qty.value / lotSize : NaN);
+  if (count !== null && count > 0) return { ...NO_SIZE, lots: count, from: qty.from };
+  if (qty.perLot) return refused(qty.from, `${formatCount(qty.value)} × the lot size isn't a whole number of ${unit}`);
+  if (delta && lotSize) return refused(qty.from, `qty ${qty.value} isn't a whole number of contracts`);
+  return { ...NO_SIZE, units: qty.value, from: qty.from };
 }
 
 function legTitle(leg: OutlineLeg, index: number): string {
@@ -142,7 +185,7 @@ export function LegSizes({
     body = (
       <ul className="leg-sizes">
         {outline.legs.map((leg, index) => {
-          const size = legSize(leg, delta ? null : lotSize, extra, outline.inputs);
+          const size = legSize(leg, delta ? (coin?.size ?? null) : lotSize, extra, outline.inputs, delta);
           const side = leg.side?.join("/") ?? "BUY/SELL";
           return (
             <li key={`${leg.line}-${index}`} className="leg-size">
@@ -170,6 +213,8 @@ export function LegSizes({
                     text = `${plural(size.lots, unit)} × ${row.multiplier} = ${plural(total, unit)}${units}`;
                   } else if (size.units !== null) {
                     text = `${formatCount(size.units)} qty × ${row.multiplier} = ${formatCount(size.units * row.multiplier)} qty`;
+                  } else if (size.refused) {
+                    text = "refused at entry";
                   } else {
                     text = `size worked out at entry × ${row.multiplier}`;
                   }
@@ -181,6 +226,7 @@ export function LegSizes({
                   );
                 })}
               </ul>
+              {size.refused && <p className="leg-size-note">{size.refused}, so nothing is sent.</p>}
               {size.unknown && (
                 <p className="leg-size-note">
                   Its size comes from <span className="mono">{size.unknown}</span>, known when the leg enters.

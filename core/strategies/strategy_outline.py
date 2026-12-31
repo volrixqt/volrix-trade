@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from typing import Any
 
+from .strategy_amounts import NOTHING, Amounts
 from .strategy_code import MAX_CODE_BYTES, check
 
 ENGINE_ARGS = frozenset(
@@ -153,30 +154,10 @@ def _inputs(init: ast.FunctionDef | ast.AsyncFunctionDef | None) -> list[dict[st
     return [_input(arg, default) for arg, default in pairs if arg.arg not in ENGINE_ARGS][:MAX_INPUTS]
 
 
-def _self_inputs(init: ast.FunctionDef | ast.AsyncFunctionDef | None, names: set[str]) -> dict[str, str]:
-    found: dict[str, str] = {}
-    if init is None:
-        return found
-    for node in ast.walk(init):
-        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Name):
-            continue
-        if node.value.id not in names:
-            continue
-        for target in node.targets:
-            if (
-                isinstance(target, ast.Attribute)
-                and isinstance(target.value, ast.Name)
-                and target.value.id == "self"
-            ):
-                found[target.attr] = node.value.id
-    return found
-
-
 class _Outliner:
-    def __init__(self, methods, inputs: set[str], attributes: dict[str, str]):
+    def __init__(self, methods, amounts: Amounts):
         self.methods = methods
-        self.inputs = inputs
-        self.attributes = attributes
+        self.amounts = amounts
         self.legs: list[dict[str, Any]] = []
 
     def run(self) -> list[dict[str, Any]]:
@@ -223,8 +204,8 @@ class _Outliner:
             "side": self._words(given, spec["side"], method),
             "option_type": self._words(given, spec["type"], method),
             "segment": self._text(given, ("segment",)) or ("OPT" if spec["kind"] == "leg" else None),
-            "lots": self._amount(given.get("lots")),
-            "qty": self._amount(next((given[key] for key in spec["qty"] if key in given), None)),
+            "lots": self._amount(given.get("lots"), method, given),
+            "qty": self._amount(next((given[key] for key in spec["qty"] if key in given), None), method, given),
             "trail": self._trail(next((given[key] for key in spec["trail"] if key in given), None)),
         }
         if spec["kind"] == "order":
@@ -281,24 +262,24 @@ class _Outliner:
                         found |= self._choices(passed, caller, depth + 1)
         return found
 
-    def _amount(self, node: ast.expr | None) -> dict[str, Any] | None:
+    def _amount(self, node: ast.expr | None, method, given: dict[str, ast.expr]) -> dict[str, Any] | None:
         if node is None:
             return None
-        ok, value = _literal(node)
-        if ok and isinstance(value, (int, float)) and not isinstance(value, bool):
-            return {"value": value}
-        if ok and value is None:
+        found = self.amounts.resolve(node, method)
+        if found == NOTHING:
             return None
-        if isinstance(node, ast.Name) and node.id in self.inputs:
-            return {"input": node.id, "expression": node.id}
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "self"
-            and node.attr in self.attributes
-        ):
-            return {"input": self.attributes[node.attr], "expression": _expr(node)}
-        return {"expression": _expr(node)}
+        if found is None or (found.per_lot and "underlying" in given):
+            return {"expression": _expr(node)}
+        if found.plain:
+            return {"value": found.count}
+        out: dict[str, Any] = {"expression": _expr(node)}
+        if found.input is not None:
+            out["input"] = found.input
+        if found.per_lot:
+            out["lot_sizes"] = found.count
+        elif found.count != 1:
+            out["times"] = found.count
+        return out
 
     def _trail(self, node: ast.expr | None) -> dict[str, Any] | None:
         if node is None:
@@ -326,10 +307,9 @@ def outline(code: str, class_name: str | None = None) -> dict[str, Any]:
         tree = ast.parse(code)
     except (SyntaxError, ValueError):
         return empty
-    methods = _methods(_chain(tree, result.class_name))
+    chain = _chain(tree, result.class_name)
+    methods = _methods(chain)
     init = methods.get("__init__")
     inputs = _inputs(init)
-    names = {item["name"] for item in inputs}
-    attributes = _self_inputs(init, names)
-    legs = _Outliner(methods, names, attributes).run()
+    legs = _Outliner(methods, Amounts(tree, chain, methods, inputs)).run()
     return {"class_name": result.class_name, "inputs": inputs, "legs": legs, "init": init is not None}

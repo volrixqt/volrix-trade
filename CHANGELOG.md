@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **What each leg sends** on a strategy no longer shows a wrong size when the code changes an input, passes a size to a helper
+  function or gives `placeOrder` both `qty` and `lots`. It now shows the lots for `self.getLotSize` and for sizes kept in
+  variables, and says so when a size will be refused. Orders themselves were always sized correctly.
+
 ## [0.1.2](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2) - 2026-12-31
 
 ### Updating from v0.1.1
