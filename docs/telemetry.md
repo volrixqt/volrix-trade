@@ -2,7 +2,7 @@
 
 When you opt in, the app sends hourly counts of accounts by broker and API calls by category, duration and outcome. A random installation ID groups reports from the same installation. Volrix uses these counts to monitor broker response times and connection errors.
 
-It is **off by default**. Upgrades from automatic reporting require a fresh opt-in. Pending reports from the previous default are discarded. Enable reporting in **Settings → Usage statistics**. There is no
+Usage statistics are **off by default**. Installs are counted separately; see [Install count](#install-count). Upgrades from automatic reporting require a fresh opt-in. Pending reports from the previous default are discarded. Enable reporting in **Settings → Usage statistics**. There is no
 environment variable for it. **Settings → Usage statistics → See what's sent** shows the last report
 exactly as it was sent. This page lists every field.
 
@@ -100,5 +100,22 @@ fields.
   at once: nothing more is sent (a report being sent at that moment is cancelled), the counts kept
   in memory and every unsent report are cleared, and the other services stop counting within a
   minute. Turning it back on starts fresh: the first report covers the next full hour.
+
+## Install count
+
+Separately from usage statistics, the app tells Volrix that this install exists, so we know how many
+are in use. This is **on by default**. It `POST`s two fields to `https://api.volrix.ai/telemetry/install`:
+
+```json
+{"install_id": "5b0e6c1a-7d43-4f0b-9a55-1c2d3e4f5a6b", "app_version": "0.1.0"}
+```
+
+- `install_id` is a random UUID made for this purpose. It isn't derived from anything about you, and it
+  is not the `instance_id` above, so the two can't be matched by ID.
+- It is sent once a day, and once after an update. Nothing is sent before the owner's account is created.
+- The server keeps the ID, the first and latest version, and when it first and last heard from the
+  install. It can see the source IP address, as with any HTTPS request, but doesn't store it with the count.
+- Turn it off with **Settings → Usage statistics → Count this install**. It is also off if you turned
+  usage statistics off yourself and haven't switched the count on.
 
 The MCP server can read the setting (`get_usage_statistics_settings`) but has no tool to change it.

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from core.catalog.instrument_catalog import Chain, ExpiryInfo, Underlying
 from core.catalog.instruments import Instrument
+from core.catalog.lots import lot_value
 
 from .instruments import InstrumentOut
 
@@ -48,6 +49,7 @@ class UnderlyingOut(BaseModel):
     exchange: str
     types: list[str]
     lot_size: int | None
+    lot_value: int | None
     nearest_expiry: date | None
     expiry_count: int
     key: str | None
@@ -64,6 +66,7 @@ class UnderlyingOut(BaseModel):
             exchange=item.exchange,
             types=list(item.types),
             lot_size=item.lot_size,
+            lot_value=lot_value(item.segment, item.name, item.lot_size) if item.lot_size else None,
             nearest_expiry=item.nearest_expiry,
             expiry_count=item.expiry_count,
             key=item.key,

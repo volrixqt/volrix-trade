@@ -1049,6 +1049,7 @@ export type TelemetrySettings = {
   last_sent_at: string | null;
   problem: string | null;
   report: { kind: "sent" | "pending"; body: string; at: string | null } | null;
+  install_count: { enabled: boolean; id: string | null; endpoint: string; last_sent_at: string | null };
 };
 
 export type StreamConnection = {

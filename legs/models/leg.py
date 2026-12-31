@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.catalog.lots import saved_lot_value
 from core.trading.levels import index_option_tick
 from core.trading.orders import CASH_SEGMENTS
 
@@ -341,6 +342,8 @@ class Leg:
 
     @classmethod
     def from_snapshot(cls, data: dict[str, Any]) -> Leg:
+        saved_lot = lot_number(data.get("lot_size"))
+        lot_size = saved_lot_value(str(data["instrument"]), data.get("display"), saved_lot)
         leg = cls(
             uid=str(data["uid"]),
             strategy_id=str(data["strategy_id"]),
@@ -348,7 +351,7 @@ class Leg:
             instrument=str(data["instrument"]),
             side=str(data["side"]),
             lots=int(data["lots"]),
-            lot_size=lot_number(data.get("lot_size")),
+            lot_size=lot_size,
             execution=copy.deepcopy(data.get("execution") or {}),
         )
         leg.strategy_uid = str(data.get("strategy_uid") or "")
@@ -410,6 +413,8 @@ class Leg:
         leg.hit_target = data.get("hit_target")
         leg.exit_price = as_float(data.get("exit_price"))
         leg.booked_pnl = float(data.get("booked_pnl") or 0.0)
+        if lot_size != saved_lot:
+            leg.booked_pnl *= lot_size / saved_lot
         leg.open_lots = int(data.get("open_lots") or 0)
         leg.reentry_frozen = bool(data.get("reentry_frozen"))
         leg.wait_frozen = bool(data.get("wait_frozen"))

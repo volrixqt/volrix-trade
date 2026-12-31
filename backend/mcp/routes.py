@@ -873,7 +873,8 @@ ROUTES: list[Route] = [
         "Usage statistics",
         "Settings → Usage statistics: whether anonymous broker speed and usage statistics are sent to Volrix "
         "every hour, the random instance ID, and the last "
-        "report sent (or the one waiting). Read only: change it on the website.",
+        "report sent (or the one waiting). install_count is the separate daily install count. "
+        "Read only: change it on the website.",
         "GET",
         "/api/settings/telemetry",
         **RO,
@@ -1338,6 +1339,7 @@ NOT_EXPOSED = {
     ("OPTIONS", "/api/mcp"),
     ("GET", "/api/health"),
     ("PUT", "/api/settings/telemetry"),
+    ("PUT", "/api/settings/telemetry/install"),
     ("POST", "/api/settings/telemetry/reset-id"),
 }
 

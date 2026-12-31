@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from core.catalog.lots import display_root, lot_value
+
 from ...schemas.reconcile import BrokerPositionOut, CarrySource, CheckOut, LineOut, LineStatus, OursOut
 from .reconcile_lines import History, Line
 from .reconcile_values import _clock, _signed, number, text
@@ -36,7 +38,9 @@ def _judge(
     position = slot.position
     checks: list[CheckOut] = []
     if value_point is None:
-        value_point = Decimal(slot.lot_size or 1) if unit == "lots" else Decimal(1)
+        segment = (slot.instrument_key or "").partition(":")[0]
+        lot = lot_value(segment, display_root(slot.name), slot.lot_size or 1)
+        value_point = Decimal(lot) if unit == "lots" else Decimal(1)
 
     ours = slot.ours
     buy_avg, sell_avg = ours.buy.avg(), ours.sell.avg()

@@ -89,6 +89,7 @@ from .services.system.releases import CURRENT
 from .services.system.stall import StallWatch
 from .services.system.storage import ensure_mounted_dirs
 from .services.telegram import bot as telegram_module
+from .services.telemetry import installs
 from .services.telemetry import service as telemetry
 from .services.trading import paper
 from .services.volrix.relay import ChatRelay
@@ -164,6 +165,7 @@ async def lifespan(app: FastAPI):
     unreceived_orders = asyncio.create_task(orders_module.settle(app), name="unreceived-orders")
     telegram_sender, telegram_bot = telegram_module.start(app)
     usage_statistics = telemetry.start(app)
+    install_count = installs.start(app)
     app.state.chat_relay = ChatRelay(app, version=app.version)
     try:
         await app.state.chat_relay.start()
@@ -188,6 +190,7 @@ async def lifespan(app: FastAPI):
         telegram_sender,
         telegram_bot,
         usage_statistics,
+        install_count,
     ):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

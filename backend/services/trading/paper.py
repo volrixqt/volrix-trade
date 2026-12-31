@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from brokers.paper import exchange
 from brokers.paper.exchange import LIVE, Market, Refused, Ticket
 from core.catalog import delta_products
+from core.catalog.lots import lot_value
 from core.marketdata import store
 from core.messaging.messaging import CALENDAR_UPDATED, PAPER, decode, encode
 from core.scheduling.market_calendar import IST, SEGMENT_NAMES, Calendar
@@ -735,7 +736,9 @@ class PaperExchange:
         except Exception as exc:
             log.warning("Paper positions: no instrument list for lot sizes (%s)", type(exc).__name__)
             return sizes
-        sizes.update({key: max(int(item.lot_size or 1), 1) for key, item in found.items()})
+        sizes.update(
+            {key: lot_value(item.segment, item.name, max(int(item.lot_size or 1), 1)) for key, item in found.items()}
+        )
         return sizes
 
     async def contract_values(self, keys: list[str]) -> dict[str, Decimal]:
