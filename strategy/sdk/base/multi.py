@@ -394,6 +394,10 @@ class MultiStrategy(Strategy):
         with self._symbol_scope(underlying):
             return super().calculateDTE(expType=expType, expNo=expNo)
 
+    def calculateCalendarDTE(self, expType="monthly", expNo=0, underlying=None):
+        with self._symbol_scope(underlying):
+            return super().calculateCalendarDTE(expType=expType, expNo=expNo)
+
     def lotSize(self, underlying=None):
         with self._symbol_scope(underlying):
             return self.getLotSize

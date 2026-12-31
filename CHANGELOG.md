@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Strategy code can count calendar days to expiry, weekends and holidays included, with
+  `self.calculateCalendarDTE("weekly", 0)`. Legs have `leg.calendar_DTE` and `leg.entry_calendar_DTE`. `calculateDTE` and
+  `leg.DTE` still count trading days, or calendar days on Delta.
+
+### Fixed
+
+- Strategy code that calls `self.stop_backtest()` now stops for the day, as `self.finish` does. It used to raise an error,
+  and the strategy kept running.
+- `self.trail_leg_sl("CE", 90)` moves a leg's stop, as `self.TrailLegSL` does. It used to raise an error.
+
 ## [0.1.2](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2) - 2026-12-31
 
 ### Updating from v0.1.1

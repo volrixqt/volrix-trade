@@ -340,6 +340,12 @@ def contract_dte(data, symbol, stamp):
         return None
 
 
+def calendar_dte(expiry, stamp):
+    if not expiry or stamp is None:
+        return None
+    return (as_date(expiry) - as_date(stamp)).days
+
+
 def nearest_dte(data, stamp, expiry_type):
     if stamp is None:
         return None
