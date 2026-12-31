@@ -517,7 +517,7 @@ class Access:
 
 
 def _routed(route: Route | None) -> httpx.HTTPTransport | None:
-    return None if route is None else httpx.HTTPTransport(proxy=route.url, trust_env=False)
+    return None if route is None else httpx.HTTPTransport(proxy=route.proxy, trust_env=False)
 
 
 def _download_source(

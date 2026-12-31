@@ -146,6 +146,7 @@ const ENTRIES: Entry[] = [
   { tab: "market-hours", label: "Trading sessions", detail: "Default Mon–Fri sessions in IST", keywords: "market hours open close nse bse mcx session" },
   { tab: "market-hours", label: "Pre-open", detail: "Pre-open session times", keywords: "market hours pre open auction" },
   { tab: "usage", label: "Send anonymous usage statistics", detail: "Broker speed and usage counts sent to Volrix", keywords: "telemetry analytics privacy anonymous statistics tracking opt out data collection", target: "usage-enabled" },
+  { tab: "usage", label: "Count this install", detail: "A random ID and the app version, once a day", keywords: "telemetry install count privacy opt out tracking", target: "install-count" },
   { tab: "usage", label: "See what's sent", detail: "The last usage report, exactly as sent", keywords: "telemetry report json privacy", target: "usage-report" },
   { tab: "usage", label: "Reset usage statistics ID", detail: "Make a new random ID", keywords: "telemetry instance id reset privacy", target: "usage-reset-id" },
 ];

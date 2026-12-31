@@ -6,7 +6,7 @@ import { ApiError, api, toApiError, type DomainCheck, type DomainCheckPart, type
 import { formatDateTime } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 
-import { CopyIcon } from "./connect-broker";
+import { CopyIcon } from "./copy-field";
 import { FormAlert } from "./form-alert";
 import { TextField } from "./text-field";
 import { Button, Card, Notice, Skeleton, StatusPill, type Tone } from "./ui";

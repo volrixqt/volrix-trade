@@ -85,9 +85,11 @@ from .services.strategies import strategy_schedule as strategy_schedule_module
 from .services.streams.universes import Universes
 from .services.system import software as software_service
 from .services.system import unsigned
+from .services.system.releases import CURRENT
 from .services.system.stall import StallWatch
 from .services.system.storage import ensure_mounted_dirs
 from .services.telegram import bot as telegram_module
+from .services.telemetry import installs
 from .services.telemetry import service as telemetry
 from .services.trading import paper
 from .services.volrix.relay import ChatRelay
@@ -160,20 +162,20 @@ async def lifespan(app: FastAPI):
     pnl_recorder = asyncio.create_task(strategy_mtm.run(app), name="strategy-pnl")
     session_renewal = asyncio.create_task(renewal.run(app), name="session-renewal")
     idle_catalogs = asyncio.create_task(drop_idle_catalogs(), name="catalogs-idle")
-    unreceived_orders = asyncio.create_task(orders_module.settle(), name="unreceived-orders")
+    unreceived_orders = asyncio.create_task(orders_module.settle(app), name="unreceived-orders")
     telegram_sender, telegram_bot = telegram_module.start(app)
     usage_statistics = telemetry.start(app)
+    install_count = installs.start(app)
     app.state.chat_relay = ChatRelay(app, version=app.version)
     try:
         await app.state.chat_relay.start()
     except Exception:
         logging.getLogger("volrix.chat").exception("Couldn't start Volrix chat access")
-    updater = asyncio.create_task(software_service.watch(app)) if software_service.VERSION else None
+    updater = asyncio.create_task(software_service.watch(app), name="software-updates")
     yield
-    if updater:
-        updater.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await updater
+    updater.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await updater
     await app.state.chat_relay.close()
     for task in (
         consumer,
@@ -188,6 +190,7 @@ async def lifespan(app: FastAPI):
         telegram_sender,
         telegram_bot,
         usage_statistics,
+        install_count,
     ):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -205,7 +208,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Volrix Trade",
-    version=(software_service.VERSION or "0.1.1").removeprefix("v"),
+    version=(software_service.VERSION or CURRENT).removeprefix("v"),
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -213,10 +216,9 @@ app = FastAPI(
 )
 errors.install(app)
 static_ips_module.install(app)
-if software_service.VERSION:
-    app.state.software_writes = 0
-    app.state.upgrade_until = 0
-    app.add_middleware(SoftwareMaintenance)
+app.state.software_writes = 0
+app.state.upgrade_until = 0
+app.add_middleware(SoftwareMaintenance)
 app.add_middleware(SameOrigin)
 app.add_middleware(BodyLimit, default=settings.max_body_bytes)
 app.add_middleware(SecurityHeaders)

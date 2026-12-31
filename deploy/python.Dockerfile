@@ -53,7 +53,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c0
     UV_LINK_MODE=copy uv pip install --system --require-hashes --compile-bytecode -r requirements-dev.lock
 COPY tests ./tests
 COPY scripts/install.sh scripts/init-env.sh ./scripts/
-COPY release/launcher.py release/package.py ./release/
+COPY release/launcher.py release/notes.py release/package.py release/updater.py ./release/
 COPY compose.yaml example.env ./
 COPY deploy/nats.conf deploy/Caddyfile ./deploy/
 USER volrix

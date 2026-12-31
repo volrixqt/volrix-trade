@@ -1,16 +1,88 @@
 # Changelog
 
-## Unreleased
+## [0.1.2](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2) - 2026-12-31
+
+### Updating from v0.1.1
+
+Update outside trading hours. Volrix restarts, and there is a database migration.
+
+- **One-command install:** v0.1.1 only updates when nothing is open. Stop your strategies, close open orders and positions,
+  and sign in to every broker account, or delete the ones you don't use. Then select **Update now** in **Software updates**.
+  Later updates only warn you about these.
+- **Source install or server:** back up first, then follow
+  [these steps](https://github.com/volrixqt/volrix-trade/blob/main/docs/security.md#updating-a-source-install-from-v011).
+  They run the new installer directly, because the one in v0.1.1 can build everything on your machine, which is slow.
+- Volrix now counts installs once a day with a random ID and the app version. Turn it off in **Settings → Usage statistics**.
 
 ### Added
 
 - Zerodha Kite accounts can log in with **kite-cli**: your Kite user ID, password and verification code, through the
   same API as Zerodha's kite-cli. It needs no Kite Connect app. Log in with a code each day, or save your password and
   TOTP key for automatic login. Existing accounts keep using their Kite Connect app.
+- You can add the same Zerodha Kite user ID again with a different API key, for example one app for market data and
+  another for orders. The position check and Reconcile treat such accounts as one, and the margin total counts them once.
+- **New strategy** lists the saved strategies of all your linked Volrix accounts together, or one account at a time. You can
+  filter by folder, search by folder name, and load past the first 50.
+- A static IP proxy can log in with an **access token**, sent as a `Proxy-Authorization: Bearer` header, instead of a
+  user ID and password. It works with HTTP and HTTPS proxies.
+- **Kotak Neo** accounts can place MCX orders. Update the instrument lists once after upgrading to turn them on.
+- Brokers show their own logos instead of initials.
+- On source installs, **Software updates** in the sidebar shows when a new release is out, with its notes and the command to
+  update. It used to only link to the releases on GitHub. The app now checks GitHub for this every six hours while it is open.
+- **One-click updates for source installs and servers.** Turn them on in the installer to download and install a release from
+  **Software updates**. Nothing is downloaded or installed until you ask. It warns you about running strategies, open orders
+  and positions, and signed-out accounts, and you can update anyway. It backs up your data first, and goes back to the
+  previous version if the new one doesn't start. It runs in a small container that restarts with the machine and has full
+  control of Docker, so it is off unless you turn it on.
+- One-command installs keep one backup of your data, from the version before the current one. They used to keep a full copy
+  from every update, along with its app images, and slowly filled the disk. On an existing install, `pause` the manager
+  and run the newest installer once to get this.
+- Updating a source install frees disk space: it deletes the images of earlier releases, and Docker build cache that nothing
+  has used for a week.
+- You can edit a broker's details right where its login failed, while adding it or during setup, instead of finishing first
+  and opening the account.
+
+### Changed
+
+- Updates are installed only when you ask. The option to install them automatically on paper-only workspaces is gone, and
+  workspaces that had it on now download the release and wait for you.
+- The broker account page and the forms to add or edit a broker are shorter. Help is behind the ⓘ next to each field, and the
+  static IP is a dropdown.
+- Volrix counts installs once a day with a random ID and the app version. Turn it off in **Settings → Usage
+  statistics → Count this install** ([details](docs/telemetry.md#install-count)).
 
 ### Fixed
 
+- Installing or updating from source on a release downloads the published images again. With newer versions of Docker Compose the
+  installer built everything on your machine instead, which took 10 to 25 minutes and filled the disk with build cache.
+- Strategy, paper and reconcile P&L was wrong on MCX contracts quoted in a different unit from their lot, for example 100 times
+  too small on GOLD and 10 times too big on GOLDM. ZINC, ALUMINIUM, LEAD, GOLDTEN, GOLDGUINEA, SILVER100, KAPAS, COTTONOIL,
+  SUNOIL and the metal minis were affected too. Saved trades are corrected; the minute-by-minute P&L curve of past days isn't.
+- A strategy that sized GOLD by quantity, as in a backtest (`qty=100`), sent 100 lots instead of 1. On these contracts
+  `getLotSize` and `qty` now match the backtester. **Before upgrading, check strategies with a fixed `qty` on them**: one GOLDM
+  lot is now `qty=10`, so `qty=100` sends 10 lots where it used to send 1. Strategies that use `lots` or `getLotSize` keep
+  their size.
+- Changing an MCX contract's lot size in Settings now also changes the quantity sent to Kotak Neo.
+- **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
+  refreshed the page.
+- On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you
+  typed after switching to another source.
+- The search box, account list and link box on **New strategy** match the rest of the app and fit on a phone.
+- Opening the underlying or ticker symbol picker puts the cursor in its search box, so you can type right away.
+- Changing the login details of an account clears its last failed login, so it no longer shows an error you have fixed.
+- A failed Kotak Neo login shows Kotak's own reason, for example that TOTP isn't registered. It used to say only that the
+  login service had a problem.
+- Checking a static IP works for a proxy that only has an IPv6 address, or that only connects to brokers.
 - Changing or cancelling a Kite after-market order no longer logs an unknown order status.
+- If the order engine restarts while an order is being placed, it looks for the order at the broker for 30 seconds before
+  deciding it wasn't sent. An order cut off by a restart is shown and never retried automatically, even with retries on.
+- A manual order placed while the engine is down is marked rejected with the reason. It used to stay pending forever.
+- Sending the same manual order again after a lost connection no longer places it twice.
+- Order tracking resumes after an account has been logged out for hours. It used to stop after about 8 hours.
+- A cancel now goes out when an unconfirmed order appears at the broker after the first 15 seconds.
+- An order whose placement fails unexpectedly is looked up at the broker instead of staying pending unseen.
+- A manual order from an earlier day that is gone from the broker's order book is closed. For a strategy's order you get
+  an alert to check the position.
 
 ## [0.1.1](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.1) - 2026-12-23
 

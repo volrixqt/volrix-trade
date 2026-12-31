@@ -148,6 +148,7 @@ LOGIN_ID_FIELD = {
     "nubra": "phone",
     "kotak": "ucc",
 }
+MANY_APPS_PER_LOGIN = frozenset({"kite"})
 
 
 async def _ensure_not_duplicate(
@@ -160,7 +161,7 @@ async def _ensure_not_duplicate(
 ) -> None:
     name = BROKERS[broker].spec.name
     app_field, login_field = APP_KEY_FIELD.get(broker), LOGIN_ID_FIELD.get(broker)
-    app_key = credentials.get(app_field or "", "")
+    app_key = own_key = credentials.get(app_field or "", "")
     if any(app_key in method.fixed.values() for method in BROKERS[broker].spec.login_methods):
         app_key = ""
     login = (login_id or credentials.get(login_field or "", "") or "").upper()
@@ -173,6 +174,9 @@ async def _ensure_not_duplicate(
         if app_key and saved.get(app_field or "") == app_key:
             raise FieldErrors({f"credentials.{app_field}": f"“{other.label}” already uses this {name} app."})
         known = {(other.broker_client_id or "").upper(), (saved.get(login_field or "") or "").upper()} - {""}
+        other_key = saved.get(app_field or "")
+        if broker in MANY_APPS_PER_LOGIN and own_key and other_key and own_key != other_key:
+            continue
         if login and login in known:
             raise FieldErrors(
                 {f"credentials.{login_field}": f"“{other.label}” is already this {name} login."}

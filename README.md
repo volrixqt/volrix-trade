@@ -118,7 +118,7 @@ The [hosting guide](docs/hosting.md) covers sizing, firewalls, HTTPS and manual 
 ## Updates and backups
 
 - **One-command install:** use **Software updates** in the sidebar. It backs up your data before each update and can roll back.
-- **Source install:** back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`.
+- **Source install:** **Software updates** tells you when a release is out and gives you the command to run. Back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`. Add `VOLRIX_ACCESS=public` if the app is reachable publicly. Or turn on [one-click updates](docs/security.md#one-click-updates-for-a-source-install) once and update from the app. On v0.1.1 or earlier, follow [these steps](docs/security.md#updating-a-source-install-from-v011) instead.
 
 Back up the Docker volumes (`app-data` holds your database) and your keys (`.env` and `service.env`). See [keys and backups](docs/security.md#where-the-keys-come-from).
 
@@ -150,6 +150,7 @@ On a public install, the terminal prints a **one-time setup code** for creating 
 | `VOLRIX_ACCESS` | `local` (this machine only) or `public` (Caddy on ports 80 and 443). |
 | `VOLRIX_DOMAIN` | Link a domain and serve it over HTTPS. |
 | `VOLRIX_REF` | Install a release (`v1.2.3`), the newest release (`latest`) or a commit. Needs a Git checkout. |
+| `VOLRIX_UPDATER` | `on` or `off`: [one-click updates](docs/security.md#one-click-updates-for-a-source-install) from the app. Off unless you turn it on. |
 | `VOLRIX_BUILD` | `1` builds the images on your machine instead of downloading them. |
 | `VOLRIX_IMAGES` | Image name prefix for releases (default `ghcr.io/volrixqt/volrix-trade`). |
 | `VOLRIX_DIR` | Install folder (default: the current checkout, otherwise `volrix-trade`). |
@@ -203,10 +204,12 @@ docker run --rm --network none -e DATA_DIR=/tmp/workspace -e NUMBA_CACHE_DIR=/tm
 
 ## Privacy, security and feedback
 
-- **Privacy:** usage statistics are **off** unless you turn them on in **Settings**. Even then, only counts and timings of broker calls are sent; never credentials, symbols, orders or code ([details](docs/telemetry.md)).
+- **Privacy:** each install is counted once a day with a random ID and its version; you can turn this off in **Settings**. Usage statistics are **off** unless you turn them on there. Even then, only counts and timings of broker calls are sent; never credentials, symbols, orders or code ([details](docs/telemetry.md)).
 - **Security issues:** report them privately through GitHub's security advisories or to [hello@volrix.ai](mailto:hello@volrix.ai).
 - **Bugs and ideas:** open a GitHub issue. Remove credentials, account IDs and logs first.
 
 ## License
 
 [Apache License 2.0](LICENSE). The bundled [py_lets_be_rational](core/greeks/vendor/py_lets_be_rational/LICENSE) and [py_vollib_vectorized](core/greeks/vendor/py_vollib_vectorized/LICENSE) libraries keep their MIT licenses.
+
+Broker names and logos are trademarks of their owners. They are shown only to identify each broker and are not covered by this license.

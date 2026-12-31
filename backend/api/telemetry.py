@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from ..schemas.telemetry import TelemetryIn
+from ..schemas.telemetry import InstallCountIn, TelemetryIn
 from ..services.access.auth import current_user
 from ..services.telemetry import telemetry
 
@@ -19,6 +19,11 @@ async def read_telemetry(request: Request) -> dict[str, Any]:
 @router.put("")
 async def save_telemetry(body: TelemetryIn, request: Request) -> dict[str, Any]:
     return await telemetry.save_telemetry(body, request)
+
+
+@router.put("/install")
+async def save_install_count(body: InstallCountIn, request: Request) -> dict[str, Any]:
+    return await telemetry.save_install_count(body, request)
 
 
 @router.post("/reset-id")

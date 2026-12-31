@@ -47,7 +47,7 @@ echo "$*" >> "$LOG"
 case "$*" in
   "pull --quiet "*) exit "${PULL_RESULT:-0}" ;;
   "image inspect "*) echo "${LABEL:-abc123}" ;;
-  "compose config --images "*) echo "local-$4" ;;
+  "compose --profile updater config --images "*) printf '%s\n' "redis:8@sha256:abc" local-other "local-$6" ;;
   *"install --domain invalid") exit 2 ;;
   *"install --domain valid.example") echo DOMAIN=valid.example; echo SETUP_CODE=SYNTHETIC ;;
   *"install --public") exit "${PUBLIC_RESULT:-0}" ;;
@@ -153,6 +153,30 @@ def test_release_downloads_images(source):
     assert "tag ghcr.io/volrixqt/volrix-trade-frontend:v1.2.3 local-frontend" in calls
     assert calls.count("\ntag ") == 10
     assert "compose build" not in calls and "compose up -d" in calls
+
+
+def test_updater(source):
+    (source / "deploy").mkdir()
+    (source / "deploy/updater.Dockerfile").touch()
+    (source / ".git").mkdir()
+    options = {"VOLRIX_ACCESS": "local", "TAG": "v1.2.3", "VOLRIX_UPDATER": "on"}
+    result, calls = install(source, **options)
+    assert result.returncode == 0, result.stderr
+    assert "tag ghcr.io/volrixqt/volrix-trade-updater:v1.2.3 local-" in calls
+    assert "COMPOSE_PROFILES=updater" in (source / ".env").read_text()
+    assert "rm -sf updater" not in calls
+
+
+@pytest.mark.parametrize("choice, kept", [("", True), ("off", False)])
+def test_updater_choice_is_kept(source, choice, kept):
+    (source / "deploy").mkdir()
+    (source / "deploy/updater.Dockerfile").touch()
+    (source / ".git").mkdir()
+    (source / ".env").write_text("COMPOSE_PROFILES=public,updater\n")
+    result, calls = install(source, VOLRIX_ACCESS="public", VOLRIX_UPDATER=choice)
+    assert result.returncode == 0, result.stderr
+    assert ("COMPOSE_PROFILES=public,updater" in (source / ".env").read_text()) == kept
+    assert ("rm -sf updater" in calls) != kept
 
 
 @pytest.mark.parametrize("env", [{"PULL_RESULT": "1"}, {"LABEL": "other"}, {"VOLRIX_BUILD": "1"}, {"TAG": "v1.2.3-rc1"}])

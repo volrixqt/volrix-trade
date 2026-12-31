@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   ApiError,
@@ -104,6 +104,11 @@ export function ChoiceGroup<T extends string>({
   );
 }
 
+function newIntentId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return `m${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function isPositiveInteger(value: string): boolean {
   return /^\d+$/.test(value.trim()) && Number(value) > 0;
 }
@@ -129,6 +134,7 @@ export function PlaceOrderForm({ accounts, accountsError, onPlaced, onClose }: P
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const unanswered = useRef<{ order: string; intentId: string } | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query.trim()), 250);
@@ -195,11 +201,17 @@ export function PlaceOrderForm({ accounts, accountsError, onPlaced, onClose }: P
       ...(lotsConfirmed ? { confirm_quantity: true } : {}),
     };
     setBusy(true);
+    const same = JSON.stringify(body);
+    const intentId = unanswered.current?.order === same ? unanswered.current.intentId : newIntentId();
+    unanswered.current = { order: same, intentId };
     try {
-      const order = await api<Order>("/orders", { body });
+      const order = await api<Order>("/orders", { body: { ...body, intent_id: intentId } });
+      unanswered.current = null;
       onPlaced(order);
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
+      const answered = apiError !== null && apiError.status > 0 && apiError.data !== null;
+      if (answered) unanswered.current = null;
       setErrors(apiError?.fields ?? {});
       setFailure(apiError?.message ?? "Something went wrong. Try again.");
     } finally {

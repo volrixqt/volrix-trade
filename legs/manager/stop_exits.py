@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from core.trading.orders import ENGINE_RESTARTED
+
 from ..config.manager import STOP_CANCEL_STUCK_MS, STOP_CANCEL_WARN_MS
 from ..models.account import LegAccount
 from ..models.leg import Leg
@@ -158,7 +160,8 @@ class StopExitsMixin:
         cancelled = order.status == "CANCELLED"
         policy = self._stop_retry_policy(leg, cancelled)
         used = account.stop_cancels if cancelled else account.stop_rejects
-        if used < policy["retries"]:
+        restarted = (order.error or {}).get("kind") == ENGINE_RESTARTED
+        if used < policy["retries"] and not restarted:
             used += 1
             if cancelled:
                 account.stop_cancels = used
@@ -173,7 +176,7 @@ class StopExitsMixin:
         else:
             account.stop_watching = True
             account.stop_retry_at_ms = None
-            left = "no retries are left, so " if policy["retries"] else ""
+            left = "no retries are left, so " if policy["retries"] and not restarted else ""
             text = (
                 f"{who}: stop order {order.intent_id} {status}: {reason}; {left}this account's stop is watched "
                 f"here only for the rest of the leg"

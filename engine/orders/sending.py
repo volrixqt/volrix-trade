@@ -6,12 +6,12 @@ import logging
 from brokers.shared.base import BrokerError, BrokerUnreachable, RateLimited, SessionExpired, failure
 from brokers.shared.capabilities import ORDERS
 from brokers.shared.orders import OrderSpec
-from core.trading.orders import Status, client_id, is_final
+from core.trading.orders import ENGINE_RESTARTED, Status, client_id, is_final
 
 from ..models.access import Access
 from ..models.account import Account
 from ..models.orders import Child, Parent, utcnow
-from .constants import RATE_LIMIT_BACKOFF, REJECTED
+from .constants import RATE_LIMIT_BACKOFF, REJECTED, UNREACHABLE
 from .ratelimit import PLACE
 
 log = logging.getLogger("volrix.engine")
@@ -41,6 +41,11 @@ class SendingMixin:
             async with lock:
                 if await self._apply_leverage(parent, account, access, template):
                     await self._send_children(parent, account, access, template)
+        except asyncio.CancelledError:
+            if not parent.stop_reason:
+                parent.stop_reason = "The engine stopped before all of this order was sent."
+                parent.stop_error = failure(ENGINE_RESTARTED)
+            raise
         finally:
             parent.sending = False
             self._update_parent(parent)
@@ -71,6 +76,7 @@ class SendingMixin:
         except asyncio.CancelledError:
             for task in placing:
                 task.cancel()
+            await asyncio.gather(*placing, return_exceptions=True)
             raise
         except Exception:
             await asyncio.gather(*placing, return_exceptions=True)
@@ -141,13 +147,19 @@ class SendingMixin:
             child.reason = f"The broker's rate limit was hit; not retried. ({exc.message})"
             child.error = exc.to_error()
         except BrokerUnreachable as exc:
-            child.uncertain_since = self.clock.now()
-            child.reason = f"No confirmation from the broker yet ({exc.message}); checking its order book."
+            self._unanswered(parent, child, exc.message)
             child.error = exc.to_error()
-            parent.stop_reason = f"Stopped sending after child {seq} got no answer from the broker."
         except BrokerError as exc:
             self.route_failed(account, access, exc)
             child.status, child.reason, child.error = Status.REJECTED, exc.message, exc.to_error()
+        except asyncio.CancelledError:
+            self._unanswered(parent, child, "the engine stopped while sending it")
+            self._child_changed(parent, child)
+            raise
+        except Exception as exc:
+            log.exception("Placing child %s of %s failed; it may be at the broker", seq, parent.intent_id)
+            self._unanswered(parent, child, f"placing it failed: {type(exc).__name__}")
+            child.error = failure(UNREACHABLE)
         else:
             self._route_ok(access)
             child.broker_order_id = placement.broker_order_id
@@ -163,6 +175,11 @@ class SendingMixin:
         self._child_changed(parent, child, fill)
         if not is_final(child.status):
             self._track(account, child)
+
+    def _unanswered(self, parent: Parent, child: Child, why: str) -> None:
+        child.uncertain_since = self.clock.now()
+        child.reason = f"No confirmation from the broker yet ({why}); checking its order book."
+        parent.stop_reason = f"Stopped sending after child {child.seq} got no answer from the broker."
 
     def _log_sent(self, parent: Parent, asked: float, answered: float) -> None:
         timing = parent.timing

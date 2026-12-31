@@ -161,12 +161,23 @@ class CancelsMixin:
 
     async def _cancel_attempts(self, account: Account, parent: Parent, child: Child) -> None:
         tries = 0
+        if not getattr(account.adapter, "cancels_by_client_id", False):
+            for _ in range(CANCEL_ATTEMPTS):
+                if child.broker_order_id is not None or is_final(child.status):
+                    break
+                await self.clock.sleep(1.0)
+            if child.broker_order_id is None and not is_final(child.status):
+                name = self.capabilities[account.broker].name
+                self.note(
+                    parent,
+                    f"{name} hasn't confirmed child {child.seq} yet, so there is nothing to cancel; the cancel "
+                    "goes out if the order appears in its order book.",
+                    child=child,
+                )
+                return
         for _ in range(CANCEL_ATTEMPTS):
             if is_final(child.status):
                 return
-            if child.broker_order_id is None and not getattr(account.adapter, "cancels_by_client_id", False):
-                await self.clock.sleep(1.0)
-                continue
             if child.refused_at is not None:
                 if await self._refresh(account, parent, child):
                     child.blind_cancels = 0

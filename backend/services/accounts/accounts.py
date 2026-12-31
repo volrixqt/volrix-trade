@@ -166,7 +166,9 @@ async def update_account(account_id: int, body: AccountUpdate, request: Request,
     changes = []
     if app_changed and account.session:
         changes.append("app")
-    if "static_ip_id" in body.model_fields_set and body.static_ip_id != account.static_ip_id:
+    ip_changed = "static_ip_id" in body.model_fields_set and body.static_ip_id != account.static_ip_id
+    login_changed = credentials != saved or method != login_method(account) or ip_changed
+    if ip_changed:
         await _ensure_static_ip(db, spec, body.static_ip_id)
         changes.append("static_ip")
     if changes:
@@ -186,6 +188,9 @@ async def update_account(account_id: int, body: AccountUpdate, request: Request,
     account.credentials = vault(request).encrypt(credentials)
     if app_changed:
         clear_session(account)
+    logged_in = bool(account.session and account.session_expires_at and account.session_expires_at > utcnow())
+    if login_changed and not logged_in:
+        account.last_error = None
     account.updated_at = utcnow()
     await db.commit()
     await account_changed(request, account.id)

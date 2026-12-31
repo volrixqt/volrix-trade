@@ -1019,11 +1019,13 @@ export function StrategyEditor({
   seed,
   locked = false,
   onSaved,
+  onCreated,
 }: {
   initial?: StrategyDetail;
   seed?: StrategyDraft;
   locked?: boolean;
   onSaved?: (detail: StrategyDetail) => void;
+  onCreated?: () => void;
 }) {
   const router = useRouter();
   const accounts = useApi<Account[]>("/accounts");
@@ -1189,6 +1191,7 @@ export function StrategyEditor({
       } else {
         const created = await strategiesApi.create(body);
         setDirty(false);
+        onCreated?.();
         router.push(`/strategies/${created.id}`);
       }
     } catch (error) {

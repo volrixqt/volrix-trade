@@ -11,7 +11,10 @@ from socksio import SOCKSError
 from ..shared.base import RouteFailed, safe_message
 
 PROXY_TYPES = ("http", "https", "socks5")
+TOKEN_TYPES = ("http", "https")
 AUTH_REFUSED = "the proxy refused the user ID or password"
+TOKEN_REFUSED = "the proxy refused the access token"
+LOGIN_NEEDED = "the proxy asks for a login; add its user ID and password or its access token"
 AUTH_WORDS = ("407", "username/password", "username_password", "authentication")
 RULE_WORDS = ("not_allowed", "ruleset")
 RETRY_CODES = (408, 429)
@@ -38,6 +41,18 @@ class Route:
     id: int
     label: str
     url: str = field(repr=False)
+    token: str | None = field(default=None, repr=False)
+
+    @property
+    def proxy(self) -> httpx.Proxy:
+        headers = {"Proxy-Authorization": f"Bearer {self.token}"} if self.token else None
+        return httpx.Proxy(self.url, headers=headers)
+
+    @property
+    def refused(self) -> str:
+        if self.token:
+            return TOKEN_REFUSED
+        return AUTH_REFUSED if urlsplit(self.url).username else LOGIN_NEEDED
 
     @property
     def masked(self) -> str:
@@ -47,13 +62,16 @@ class Route:
         return f"Couldn't connect through static IP '{self.label}': {reason}."
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "label": self.label, "url": self.url}
+        return {"id": self.id, "label": self.label, "url": self.url, "token": self.token}
 
     @classmethod
     def from_dict(cls, data: Any) -> Route | None:
         if not isinstance(data, dict) or not data.get("url"):
             return None
-        return cls(int(data["id"]), str(data.get("label") or ""), str(data["url"]))
+        token = data.get("token")
+        return cls(
+            int(data["id"]), str(data.get("label") or ""), str(data["url"]), str(token) if token else None
+        )
 
 
 def proxy_url(
@@ -84,14 +102,14 @@ def mask_url(url: str) -> str:
     return f"{parts.scheme}://{user}{host}{port}"
 
 
-def proxy_reason(message: str) -> tuple[str, bool]:
+def proxy_reason(message: str, refused: str = AUTH_REFUSED) -> tuple[str, bool]:
     text = " ".join(message.split())
     lowered = text.lower()
-    if any(word in lowered for word in AUTH_WORDS):
-        return AUTH_REFUSED, False
-    shown = safe_message(text, 80)
     status = re.match(r"(\d{3})\b", text)
     code = int(status.group(1)) if status else None
+    if code == 401 or any(word in lowered for word in AUTH_WORDS):
+        return refused, False
+    shown = safe_message(text, 80)
     if (code and code < 500 and code not in RETRY_CODES) or any(word in lowered for word in RULE_WORDS):
         return (
             f"the proxy refused to connect to the broker ({shown}); check that it allows this server",
@@ -149,7 +167,7 @@ def unsent_reason(step: str | None, exc: httpx.TransportError) -> tuple[str, boo
 class RouteTransport(httpx.AsyncBaseTransport):
     def __init__(self, route: Route, inner: httpx.AsyncBaseTransport | None = None, **options: Any):
         self.route = route
-        self.inner = inner or httpx.AsyncHTTPTransport(proxy=route.url, **{"trust_env": False, **options})
+        self.inner = inner or httpx.AsyncHTTPTransport(proxy=route.proxy, **{"trust_env": False, **options})
 
     def _failed(self, reason: str, transient: bool, request: httpx.Request) -> RouteFailed:
         return RouteFailed(
@@ -164,7 +182,7 @@ class RouteTransport(httpx.AsyncBaseTransport):
         except RouteFailed:
             raise
         except httpx.ProxyError as exc:
-            reason, transient = proxy_reason(str(exc))
+            reason, transient = proxy_reason(str(exc), self.route.refused)
             raise self._failed(reason, transient, request) from None
         except SOCKSError:
             raise self._failed(UNREADABLE, True, request) from None
@@ -175,7 +193,7 @@ class RouteTransport(httpx.AsyncBaseTransport):
             raise self._failed(*unsent, request) from None
         if response.status_code == 407:
             await response.aclose()
-            raise self._failed(AUTH_REFUSED, False, request)
+            raise self._failed(self.route.refused, False, request)
         return response
 
     async def aclose(self) -> None:

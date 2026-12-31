@@ -37,7 +37,7 @@ jobs:
           done
       - name: Validate Compose files and installer scripts
         run: |
-          docker compose --profile public config --quiet
+          docker compose --profile public --profile updater config --quiet
           docker compose -f compose.staging.yaml config --quiet
           for script in scripts/*.sh; do sh -n "$script"; done
           bash -n deploy/cloud-init.sh
@@ -47,6 +47,9 @@ jobs:
         run: |
           docker build --target checks -f deploy/python.Dockerfile -t volrix-trade-checks .
           docker run --rm --network none -e RUFF_CACHE_DIR=/tmp/ruff volrix-trade-checks
+
+      - name: Build the updater
+        run: docker build --target updater -f deploy/updater.Dockerfile -t volrix-trade-updater .
 
       - name: Run network-isolated regression tests
         run: |

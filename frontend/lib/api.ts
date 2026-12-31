@@ -117,6 +117,7 @@ export type StaticIpUser = {
 export type StaticIp = StaticIpBrief & {
   username: string | null;
   password_set: boolean;
+  token_set: boolean;
   accounts: StaticIpUser[];
   created_at: string;
   updated_at: string;
@@ -438,6 +439,7 @@ export type PlaceOrder = {
   after_market: boolean;
   max_child_qty?: number | null;
   confirm_quantity?: boolean;
+  intent_id?: string;
 };
 
 export type ModifyOrder = {
@@ -530,6 +532,12 @@ export class ApiError extends Error {
     readonly failure: Failure | null = null,
   ) {
     super(message);
+  }
+
+  /** The message without the broker's own words, which are in `failure.said`. */
+  get summary(): string {
+    const said = this.failure?.said;
+    return said && this.message.endsWith(said) ? this.message.slice(0, -said.length).trim() : this.message;
   }
 }
 
@@ -1041,6 +1049,7 @@ export type TelemetrySettings = {
   last_sent_at: string | null;
   problem: string | null;
   report: { kind: "sent" | "pending"; body: string; at: string | null } | null;
+  install_count: { enabled: boolean; id: string | null; endpoint: string; last_sent_at: string | null };
 };
 
 export type StreamConnection = {
@@ -2188,9 +2197,9 @@ export const volrixApi = {
   setChat: (id: number, mode: VolrixChatMode) =>
     api<VolrixAccount>(`/volrix/accounts/${id}/chat`, { method: "PUT", body: { mode } }),
   chatActions: (limit = 50) => api<VolrixChatActions>(`/volrix/chat/actions?limit=${limit}`),
-  strategies: (id: number, search = "") =>
+  strategies: (id: number, search = "", { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {}) =>
     api<VolrixStrategies>(
-      `/volrix/accounts/${id}/strategies?limit=50${search ? `&search=${encodeURIComponent(search)}` : ""}`,
+      `/volrix/accounts/${id}/strategies?limit=${limit}&offset=${offset}${search ? `&search=${encodeURIComponent(search)}` : ""}`,
     ),
   draftFromFile: (text: string) => api<StrategyDrafts>("/volrix/drafts/file", { body: { text } }),
   draftFromLink: (url: string) => api<StrategyDrafts>("/volrix/drafts/link", { body: { url } }),

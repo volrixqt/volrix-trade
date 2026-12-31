@@ -1,5 +1,6 @@
 import type { Account } from "@/lib/api";
 
+import { InfoTip } from "./compact-ui";
 import { StatusPill } from "./ui";
 
 export function SessionPill({ account }: { account: Account }) {
@@ -15,4 +16,15 @@ export function SessionPill({ account }: { account: Account }) {
         <StatusPill tone="neutral">Logged out</StatusPill>
       );
   }
+}
+
+export type Problem = { text: string; said?: string };
+
+export function LoginProblem({ problem, brokerName }: { problem: Problem; brokerName: string }) {
+  return (
+    <p className="text-danger" role="alert">
+      {problem.text}
+      {problem.said && <InfoTip label={`What ${brokerName} said`}>{problem.said}</InfoTip>}
+    </p>
+  );
 }

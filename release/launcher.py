@@ -15,7 +15,6 @@ import urllib.request
 import webbrowser
 import zipfile
 import zipimport
-from datetime import datetime, timezone
 from pathlib import Path
 
 PORTABLE = not getattr(sys, "frozen", False) and isinstance(
@@ -30,7 +29,9 @@ ROOT = Path.home() / ".volrix-trade"
 URL = "https://github.com/volrixqt/volrix-trade/releases/latest/download/release.json"
 PROJECT = "volrix-trade-managed"
 MAX_SIZE = 512 * 1024
-MODES = {"manual", "download", "automatic"}
+MODES = {"manual", "download"}
+GENERATION = r"v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{10}"
+IMAGES = "ghcr.io/volrixqt/volrix-trade-"
 
 
 def version(tag):
@@ -164,7 +165,7 @@ def prepare(data):
 
 def generation(key):
     name = read(ROOT / key)
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{10}", name):
+    if not re.fullmatch(GENERATION, name):
         raise ValueError("Invalid local installation record")
     return ROOT / name
 
@@ -245,14 +246,52 @@ def transition(old, new, restore=False):
     (ROOT / "transaction").unlink()
 
 
+def images(folder):
+    return {service["image"] for service in read(folder / "compose.json")["services"].values()}
+
+
+def tidy(pending=None):
+    """Keeps the running version and the one before it. Earlier data copies, failed ones and their images go."""
+    if (ROOT / "transaction").exists():
+        return
+    try:
+        kept = {generation("current")} | ({generation("previous")} if (ROOT / "previous").exists() else set())
+        kept |= {pending} if pending else set()
+        used = set().union(*map(images, kept)) | ({VERIFIER_IMAGE} if PORTABLE else set())
+        volumes = {}
+        for name in docker("volume", "ls", "-q", capture=True).split():
+            if found := re.fullmatch(rf"{PROJECT}-({GENERATION})-.+", name):
+                volumes.setdefault(found[1], []).append(name)
+        folders = {
+            path.name for path in ROOT.iterdir() if path.is_dir() and re.fullmatch(GENERATION, path.name)
+        }
+    except Exception as error:
+        print("Cleaning up:", type(error).__name__, error, flush=True)
+        return
+    for name in sorted((folders | volumes.keys()) - {folder.name for folder in kept}):
+        try:
+            # Docker refuses to delete a volume that a container still uses.
+            if volumes.get(name):
+                docker("volume", "rm", *volumes[name], capture=True)
+            if name in folders:
+                for image in images(ROOT / name) - used:
+                    if image.startswith(IMAGES):
+                        with contextlib.suppress(subprocess.CalledProcessError):
+                            docker("rmi", image, capture=True)
+                shutil.rmtree(ROOT / name)
+        except Exception as error:
+            print("Cleaning up:", name, type(error).__name__, error, flush=True)
+
+
 def announce(state, phase, note="", **fields):
     state.update(fields, phase=phase, message=note, updated=time.time(), id=secrets.token_hex(16))
     write(ROOT / "status/state.json", state)
     print(phase, note, flush=True)
 
 
-def approve(state, automatic):
-    announce(state, "verifying", "Checking accounts, strategies and orders…", automatic=automatic)
+def approve(state):
+    # Workspaces up to v0.1.1 read this field before they answer.
+    announce(state, "verifying", "Checking accounts, strategies and orders…", automatic=False)
     for _ in range(60):
         time.sleep(1)
         reply = message("approval", state["id"])
@@ -265,7 +304,7 @@ def approve(state, automatic):
     return False
 
 
-def update(state, current, pending, automatic):
+def update(state, current, pending):
     if not pending or version(pending.name.split("-")[0]) <= version(current.name.split("-")[0]):
         return current
     announce(state, "checking", "Checking release and available Docker storage…")
@@ -288,12 +327,7 @@ def update(state, current, pending, automatic):
     ):
         raise RuntimeError("Release verification failed")
     storage(current, pending)
-    if automatic:
-        now = datetime.now(timezone.utc)  # noqa: UP017
-        if now.hour != state["hour"] or now.minute >= 15:
-            announce(state, "available", "Waiting for the next maintenance window.")
-            return current
-    if not approve(state, automatic):
+    if not approve(state):
         return current
     announce(state, "switching", "Keeping the previous volumes and starting the new version…")
     transition(current, pending)
@@ -304,11 +338,10 @@ def update(state, current, pending, automatic):
 def poll():
     current = generation("current")
     preferences = ROOT / "preferences"
-    prefs = read(preferences) if preferences.exists() else {"mode": "download", "hour": 3}
-    state = dict(prefs, latest=None, ready=False, notes="", checked=None)
+    mode = read(preferences).get("mode") if preferences.exists() else None
+    state = dict(mode=mode if mode in MODES else "download", latest=None, ready=False, notes="", checked=None)
     pending = None
     due = 0
-    attempted = None
     announce(state, "idle")
     while True:
         try:
@@ -318,18 +351,20 @@ def poll():
                 return
             request = message("request", state["id"]) or {}
             action = request.get("action")
-            now = datetime.now(timezone.utc)  # noqa: UP017
             if action == "settings":
-                mode, hour = request["mode"], request["hour"]
-                if mode in MODES and type(hour) is int and 0 <= hour < 24:
-                    write(preferences, {"mode": mode, "hour": hour})
-                    announce(state, "idle", "Update preferences saved.", mode=mode, hour=hour)
+                mode = request["mode"]
+                if mode in MODES:
+                    write(preferences, {"mode": mode})
+                    announce(state, "idle", "Update preferences saved.", mode=mode)
                     if mode != "manual":
                         due = 0
             elif action == "install" and pending and request.get("version") == state["latest"]:
-                current = update(state, current, pending, False)
-                if current == pending:
-                    pending = None
+                try:
+                    current = update(state, current, pending)
+                    if current == pending:
+                        pending = None
+                finally:
+                    tidy(pending)
             elif action in ("check", "download") or (state["mode"] != "manual" and time.time() >= due):
                 due = time.time() + 21600
                 announce(state, "checking", "Checking signed releases…")
@@ -347,18 +382,6 @@ def poll():
                 else:
                     pending = None
                     announce(state, "idle", "You’re up to date.", latest=None, notes="", ready=False)
-            elif (
-                state["mode"] == "automatic"
-                and pending
-                and now.hour == state["hour"]
-                and now.minute < 15
-                and attempted != now.date()
-                and state["phase"] == "available"
-            ):
-                attempted = now.date()
-                current = update(state, current, pending, True)
-                if pending == current:
-                    pending = None
             elif time.time() - state["updated"] >= 15:
                 state["updated"] = time.time()
                 write(ROOT / "status/state.json", state)
@@ -520,12 +543,12 @@ def run():
                 != "RESTORE"
             ):
                 return
-            state = {"mode": "manual", "hour": 3}
-            if not approve(state, False):
+            state = {"mode": "manual"}
+            if not approve(state):
                 return
             announce(state, "switching")
             transition(old, saved, restore=True)
-            write(ROOT / "preferences", {"mode": "manual", "hour": 3})
+            write(ROOT / "preferences", {"mode": "manual"})
         elif args.command == "watch":
             poll()
             return

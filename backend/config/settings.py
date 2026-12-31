@@ -32,7 +32,12 @@ CALENDAR_URL = "https://api.volrix.ai/calendar/events"
 
 VOLRIX_API_URL = "https://api.volrix.ai"
 VOLRIX_WEB_URL = "https://app.volrix.ai"
-PUBLIC_IP_URLS = ("https://api.ipify.org", "https://checkip.amazonaws.com", "https://ipv4.icanhazip.com")
+PUBLIC_IP_URLS = (
+    "https://api.ipify.org",
+    "https://checkip.amazonaws.com",
+    "https://ipv4.icanhazip.com",
+    "https://api64.ipify.org",
+)
 
 UNIVERSE_URLS = {
     "niftyindices": "https://niftyindices.com/IndexConstituent",

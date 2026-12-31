@@ -6,7 +6,7 @@ import type { Account, Broker, StaticIp } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 
 import { ConnectBroker } from "./connect-broker";
-import { OnboardingAccount } from "./onboarding-account";
+import { ConnectedAccounts } from "./onboarding-account";
 import { Button, Notice, Skeleton } from "./ui";
 
 export function AddBroker({
@@ -26,6 +26,7 @@ export function AddBroker({
   const [added, setAdded] = useState<Account[]>([]);
   const [adding, setAdding] = useState(true);
   const [round, setRound] = useState(0);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const ips = staticIps.data ?? [];
   const used = new Set([...existing, ...added].map((account) => account.static_ip_id));
   const working = ips.filter((ip) => ip.exit_ip && !ip.last_error);
@@ -41,35 +42,40 @@ export function AddBroker({
     onAdded(account);
   }
 
+  function edit(id: number | null) {
+    setEditingId(id);
+    if (id === null) staticIps.reload();
+  }
+
+  const editing = editingId !== null;
+  const title = editing
+    ? "Edit broker"
+    : adding
+      ? "Connect a broker"
+      : allLive
+        ? "Connected"
+        : "Log in to your broker";
+
   return (
     <section className="onboard cd-add" aria-labelledby="add-broker-title">
       <div className="onboard-head">
-        <h2 id="add-broker-title">{adding ? "Connect a broker" : allLive ? "Connected" : "Log in to your broker"}</h2>
+        <h2 id="add-broker-title">{title}</h2>
       </div>
-      <p className="lede">
-        {adding
-          ? "Pick your broker, then paste its API keys. The Paper account is already set up."
-          : allLive
-            ? "The account is logged in for today."
-            : "Log in once now so the account can trade today. Brokers end API sessions every day."}
-      </p>
-
-      {added.length > 0 && (
-        <ul className="ip-list ip-list-connected">
-          {added.map((account) => (
-            <OnboardingAccount
-              key={account.id}
-              account={account}
-              broker={brokers.data?.find((item) => item.id === account.broker)}
-              onChange={remember}
-            />
-          ))}
-        </ul>
+      {!editing && !adding && (
+        <p className="lede">{allLive ? "Logged in for today." : "Brokers end sessions daily, so log in once each day."}</p>
       )}
+
+      <ConnectedAccounts
+        accounts={added}
+        brokers={brokers.data}
+        editingId={editingId}
+        onEdit={edit}
+        onChange={remember}
+      />
 
       {brokers.error && <Notice tone="danger">{brokers.error.message}</Notice>}
       {staticIps.error && <Notice tone="danger">{staticIps.error.message}</Notice>}
-      {adding ? (
+      {editing ? null : adding ? (
         brokers.data && staticIps.data ? (
           <ConnectBroker
             key={round}

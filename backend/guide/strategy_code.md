@@ -92,6 +92,9 @@ self.addLeg(
   `premium near`, `delta near` and so on.
 - `self.getATM()` is the ATM strike, `self.getExpiry("weekly", 0)` the expiry,
   `self.calculateDTE("weekly", 0)` the days to it, `self.getLotSize` the lot size.
+- `lots` and `qty` are different: `lots=1` is one lot, and `qty` is lots × `self.getLotSize`. On MCX, as in the
+  backtester, `getLotSize` is the rupees one lot moves per point, not the exchange quantity: one lot is `qty=100` on
+  GOLD, `qty=10` on GOLDM (a 100 g contract) and `qty=5000` on ZINC. Prefer `lots`.
 
 ## Exits
 

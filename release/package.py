@@ -10,11 +10,25 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
+def shorten(notes, limit=3000):
+    """The app shows this much. It ends after a whole entry and says where the rest is."""
+    if len(notes) <= limit:
+        return notes
+    rest = "\n\nThe full list is on the release page on GitHub."
+    return notes[: limit - len(rest)].rpartition("\n- ")[0].rstrip() + rest
+
+
 def build(tag, commit, images, notes):
     if not re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag):
         raise ValueError("Use a stable vMAJOR.MINOR.PATCH tag")
     compose = yaml.safe_load(Path("compose.yaml").read_text())
     compose["name"] = "volrix-trade-managed"
+    # Managed installs are updated by the manager on the host, which mounts its own folders in the same place.
+    for name in ("updater-data", "updater-status", "updater-inbox"):
+        del compose["volumes"][name]
+    del compose["services"]["updater"], compose["networks"]["updater"]
+    mounts = compose["services"]["backend"]["volumes"]
+    mounts[:] = [mount for mount in mounts if not str(mount).startswith("updater-")]
     for name, service in compose["services"].items():
         if build := service.pop("build", None):
             target = "frontend" if name == "frontend" else build["target"]
@@ -28,7 +42,8 @@ def build(tag, commit, images, notes):
         "format": 1,
         "version": tag,
         "commit": commit,
-        "notes": notes.strip()[:3000],
+        "notes": shorten(notes.strip()),
+        "images": images,
         "compose": compose,
         "config": {name: Path("deploy", name).read_text() for name in ("nats.conf", "Caddyfile")},
     }

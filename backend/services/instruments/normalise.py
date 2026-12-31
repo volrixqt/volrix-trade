@@ -11,7 +11,7 @@ from pathlib import Path
 
 import duckdb
 
-from core.catalog.instruments import INSTRUMENT_COLUMNS, INSTRUMENTS_FILE, PRIMARY, SYMBOL_COLUMNS
+from core.catalog.instruments import INSTRUMENT_COLUMNS, INSTRUMENTS_FILE, SYMBOL_COLUMNS
 
 FYERS_FILES = {
     "NSE_CM": ("NSE_EQ", "NSE_INDEX"),
@@ -54,7 +54,7 @@ MCX_MULTIPLIER = {
     "upstox": "NULL",
     "arrow": "NULL",
     "nubra": "NULL",
-    "kotak": "NULL",
+    "kotak": "i.lot_size",
 }
 FREEZE_CHECKED = ("fivepaisa", "upstox")
 
@@ -768,13 +768,14 @@ def publish(con, base: Path, out: Path, overrides: Iterable[Override] = ()) -> i
                 run(con, f"COPY (SELECT * FROM published ORDER BY key) TO {lit(tmp)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)")
             elif name != INSTRUMENTS_FILE and lots_changed:
                 broker = name.removeprefix("symbols_").removesuffix(".parquet")
+                in_units = "TRUE" if MCX_MULTIPLIER.get(broker) == "i.lot_size" else "FALSE"
                 run(con, f"CREATE OR REPLACE TEMP TABLE published_symbols AS SELECT * FROM read_parquet({lit(base / name)})")
                 run(
                     con,
                     f"""
                     UPDATE published_symbols SET qty_multiplier = c.new_lot FROM lot_changes c
                     WHERE published_symbols.key = c.key AND published_symbols.qty_multiplier IS NOT NULL
-                      AND (c.segment IN ('NSE_FO', 'BSE_FO') OR (c.segment = 'MCX_FO' AND {lit(broker)} = {lit(PRIMARY)}))
+                      AND (c.segment IN ('NSE_FO', 'BSE_FO') OR (c.segment = 'MCX_FO' AND {in_units}))
                     """,
                 )
                 run(con, f"COPY (SELECT * FROM published_symbols ORDER BY key) TO {lit(tmp)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)")

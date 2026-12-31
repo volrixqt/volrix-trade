@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime
 from unittest.mock import AsyncMock
 
@@ -15,8 +16,10 @@ from core.trading.levels import nearest_level, round_levels
 from market_data.stream.candles.builder import CandleBuilder, Result
 from market_data.stream.candles.clock import SessionClock
 from market_data.stream.config.candles import CLOCK_CLOSE_MS
+from release import launcher
 from release.launcher import verify
-from release.package import build, sign
+from release.notes import notes
+from release.package import build, shorten, sign
 
 
 def test_opt_in_and_withdrawal(monkeypatch):
@@ -93,8 +96,59 @@ def test_signed_manifest():
         target: "local/" + target + "@sha256:" + "0" * 64
         for target in ("runtime", "strategy", "greeks", "frontend")
     }
+    images["updater"] = "local/updater@sha256:" + "0" * 64
     payload = build("v0.1.0", "0" * 40, images, "Synthetic")
+    services = payload["compose"]["services"]
+    assert payload["images"] == images and "updater" not in services
+    assert not [m for m in services["backend"]["volumes"] if str(m).startswith("updater-")]
+    assert not [name for name in payload["compose"]["volumes"] if name.startswith("updater-")]
     blob = sign(payload, key)
     assert verify(blob, key.public_key().public_bytes_raw().hex())["version"] == "v0.1.0"
     with pytest.raises(InvalidSignature):
         verify(blob, Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex())
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_only_the_previous_version_is_kept(tmp_path, monkeypatch, interrupted):
+    names = [f"v0.1.{i}-{str(i) * 10}" for i in range(1, 5)]
+    app = launcher.IMAGES + "runtime@sha256:"
+    for name in names:
+        (tmp_path / name).mkdir()
+        services = {"backend": {"image": app + name}, "redis": {"image": "redis@sha256:" + name}}
+        # The first and the last version share an image.
+        services["frontend"] = {"image": app + ("shared" if name in (names[0], names[3]) else name)}
+        (tmp_path / name / "compose.json").write_text(json.dumps({"services": services}))
+    (tmp_path / "current").write_text(json.dumps(names[3]))
+    (tmp_path / "previous").write_text(json.dumps(names[2]))
+    if interrupted:
+        (tmp_path / "transaction").write_text("{}")
+    mine = [f"{launcher.PROJECT}-{name}-{key}" for name in names for key in ("app-data", "redis-data")]
+    removed = []
+
+    def docker(*args, **_):
+        if args[:2] == ("volume", "ls"):
+            return "\n".join([*mine, "volrix-live_app-data", launcher.PROJECT + "-mine"])
+        removed.extend(args[2:] if args[0] == "volume" else args[1:])
+
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    monkeypatch.setattr(launcher, "docker", docker)
+    launcher.tidy()
+    left = {path.name for path in tmp_path.iterdir() if path.is_dir()}
+    if interrupted:
+        assert not removed and left == set(names)
+    else:
+        assert sorted(removed) == sorted([*mine[:4], app + names[0], app + names[1]])
+        assert left == set(names[2:])
+
+
+def test_release_notes():
+    changelog = "# Changelog\n\n## Unreleased\n\n## [0.1.10](x) - day\n\nTen\n\n### Fixed\n\n- One\n\n## [0.1.1](x)\n\nFirst\n"
+    assert notes(changelog, "v0.1.10") == "Ten\n\n### Fixed\n\n- One"
+    assert notes(changelog, "v0.1.1") == "First"
+    with pytest.raises(SystemExit):
+        notes(changelog, "v0.1.2")
+    long = shorten("Intro\n" + "\n- An entry" * 400)
+    assert len(long) <= 3000 and long.endswith(
+        "- An entry\n\nThe full list is on the release page on GitHub."
+    )
+    assert shorten("Short") == "Short"

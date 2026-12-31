@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 export type Placement = "below-end" | "below-start" | "above-start" | "above-end";
@@ -17,7 +17,9 @@ function place(anchor: DOMRect, width: number, height: number, placement: Placem
     ? roomAbove >= height || roomAbove >= roomBelow
     : roomBelow < height && roomAbove > roomBelow;
   const start = placement.endsWith("start") ? anchor.left : anchor.right - width;
-  const left = Math.max(EDGE, Math.min(start, window.innerWidth - width - EDGE));
+  // The page's own box leaves out the gutter kept for the scrollbar; clientWidth doesn't always.
+  const page = document.documentElement.getBoundingClientRect().width;
+  const left = Math.max(EDGE, Math.min(start, page - width - EDGE));
   const top = above
     ? Math.max(EDGE, anchor.top - GAP - height)
     : Math.min(anchor.bottom + GAP, window.innerHeight - height - EDGE);
@@ -28,11 +30,14 @@ export function Floating({
   anchor,
   panel,
   placement,
+  initialFocus,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   panel: RefObject<HTMLElement | null>;
   placement: Placement;
+  /** Focused once the panel is on screen. The opener can't do it: the panel isn't there yet when its effects run. */
+  initialFocus?: RefObject<HTMLElement | null>;
   children: (style: CSSProperties) => ReactNode;
 }) {
   const [style, setStyle] = useState<CSSProperties>(HIDDEN);
@@ -60,6 +65,11 @@ export function Floating({
       window.removeEventListener("scroll", measure, true);
     };
   }, [anchor, panel, placement, host]);
+
+  const placed = style !== HIDDEN;
+  useEffect(() => {
+    if (placed) initialFocus?.current?.focus({ preventScroll: true });
+  }, [placed, initialFocus]);
 
   return host ? createPortal(children(style), host) : null;
 }

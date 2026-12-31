@@ -43,6 +43,8 @@ jobs:
           python -c 'import os, tomllib; assert os.environ["GITHUB_REF_NAME"] == "v" + tomllib.load(open("pyproject.toml","rb"))["project"]["version"]'
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$PUBLIC_KEY" == "$(cat release/release.pub)" ]]
+          python release/notes.py "$GITHUB_REF_NAME" >/dev/null
   checks:
     needs: validate
     uses: ./.github/workflows/checks.yml
@@ -56,7 +58,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [runtime, greeks, strategy, frontend]
+        target: [runtime, greeks, strategy, frontend, updater]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -76,6 +78,8 @@ jobs:
             context=frontend
             file=frontend/Dockerfile
             stage=runtime
+          elif [[ "$TARGET" == updater ]]; then
+            file=deploy/updater.Dockerfile
           fi
           image="ghcr.io/$GITHUB_REPOSITORY-$TARGET"
           docker buildx build --platform linux/amd64,linux/arm64 --target "$stage" --file "$file" \
@@ -125,7 +129,7 @@ jobs:
           from release.package import build, portable, sign
           key = Ed25519PrivateKey.generate()
           Path("release.pub").write_text(key.public_key().public_bytes_raw().hex())
-          images = {name: "local/" + name + "@sha256:" + "0" * 64 for name in ("runtime", "strategy", "greeks", "frontend")}
+          images = {name: "local/" + name + "@sha256:" + "0" * 64 for name in ("runtime", "strategy", "greeks", "frontend", "updater")}
           Path("rehearsal.json").write_text(sign(build("v0.1.0", "0" * 40, images, "Private rehearsal"), key))
           portable(Path("volrix-manager.pyz"), Path("release.pub").read_text(), images["runtime"])
           PYTHON
@@ -164,12 +168,10 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Generate release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Take the release notes from the changelog
         run: |
           python -m pip install cryptography==50.0.2 pyyaml==6.0.5
-          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body > notes.txt
+          python release/notes.py "$GITHUB_REF_NAME" > notes.txt
       - name: Sign pinned deployment and installer checksums
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}

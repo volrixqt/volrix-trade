@@ -4,7 +4,7 @@ from typing import Any
 
 from brokers.shared.base import BrokerReply, failure
 from brokers.shared.orders import BrokerOrder
-from core.trading.orders import Status, fill_delta, is_final
+from core.trading.orders import ENGINE_RESTARTED, Status, fill_delta, is_final
 
 from ..models.account import Account
 from ..models.orders import Child, Parent
@@ -55,7 +55,7 @@ class ReconcileMixin:
             row = (by_ours or by_order) if tag_first else (by_order or by_ours)
             if row is not None:
                 found_late = child.unconfirmed_day is not None
-                recovered = child.recovering
+                first_seen = child.broker_order_id is None
                 if found_late:
                     child.reason = None
                 if (child.error or {}).get("kind") == UNCONFIRMED:
@@ -63,12 +63,17 @@ class ReconcileMixin:
                 self._apply_row(account, parent, child, row, now)
                 if found_late:
                     self._found_late(account, parent, child)
-                elif recovered and parent.cancel_requested and not is_final(child.status) and not child.cancelling:
+                elif first_seen and parent.cancel_requested and not is_final(child.status) and not child.cancelling:
                     self._spawn(self._cancel_child(parent, child), f"cancel {child.client_id}")
             elif child.recovering:
+                if now - child.uncertain_since <= self.uncertain_timeout:
+                    continue
                 parent.children.remove(child)
+                child.status = Status.REJECTED
                 account.tracked.pop(child.client_id, None)
-                parent.stop_reason = parent.stop_reason or "The engine restarted before every child was sent."
+                if not parent.stop_reason:
+                    parent.stop_reason = "The engine restarted before all of this order was sent."
+                    parent.stop_error = failure(ENGINE_RESTARTED)
                 self._update_parent(parent)
                 continue
             elif (
@@ -77,6 +82,8 @@ class ReconcileMixin:
                 and now - child.uncertain_since > self.uncertain_timeout
             ):
                 self._still_unconfirmed(account, parent, child)
+            elif child.broker_order_id is not None:
+                self._gone_from_book(account, parent, child)
             if is_final(child.status):
                 account.tracked.pop(child.client_id, None)
 
