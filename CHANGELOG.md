@@ -1,19 +1,14 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-
-- **What each leg sends** on a strategy no longer shows a wrong size when the code changes an input, passes a size to a helper
-  function or gives `placeOrder` both `qty` and `lots`. It now shows the lots for `self.getLotSize` and for sizes kept in
-  variables, and says so when a size will be refused. Orders themselves were always sized correctly.
-
 ## [0.1.2](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2) - 2026-12-31
 
 ### Updating from v0.1.1
 
 Update outside trading hours. Volrix restarts, and there is a database migration.
 
+- **Check strategies that use a fixed `qty` on MCX first: their orders can change size.** One GOLDM lot is now `qty=10`, so
+  `qty=100` sends 10 lots where it used to send 1. One GOLD lot is now `qty=100`, which used to send 100 lots. Strategies
+  that use `lots` or `getLotSize` keep their size. The contracts are listed under **Fixed**.
 - **One-command install:** v0.1.1 only updates when nothing is open. Stop your strategies, close open orders and positions,
   and sign in to every broker account, or delete the ones you don't use. Then select **Update now** in **Software updates**.
   Later updates only warn you about these.
@@ -44,7 +39,7 @@ Update outside trading hours. Volrix restarts, and there is a database migration
   control of Docker, so it is off unless you turn it on.
 - One-command installs keep one backup of your data, from the version before the current one. They used to keep a full copy
   from every update, along with its app images, and slowly filled the disk. On an existing install, `pause` the manager
-  and run the newest installer once to get this.
+  and run the newest installer once to get this. When an update fails, its copy and images are deleted right away.
 - Updating a source install frees disk space: it deletes the images of earlier releases, and Docker build cache that nothing
   has used for a week.
 - You can edit a broker's details right where its login failed, while adding it or during setup, instead of finishing first
@@ -67,9 +62,11 @@ Update outside trading hours. Volrix restarts, and there is a database migration
   too small on GOLD and 10 times too big on GOLDM. ZINC, ALUMINIUM, LEAD, GOLDTEN, GOLDGUINEA, SILVER100, KAPAS, COTTONOIL,
   SUNOIL and the metal minis were affected too. Saved trades are corrected; the minute-by-minute P&L curve of past days isn't.
 - A strategy that sized GOLD by quantity, as in a backtest (`qty=100`), sent 100 lots instead of 1. On these contracts
-  `getLotSize` and `qty` now match the backtester. **Before upgrading, check strategies with a fixed `qty` on them**: one GOLDM
-  lot is now `qty=10`, so `qty=100` sends 10 lots where it used to send 1. Strategies that use `lots` or `getLotSize` keep
-  their size.
+  `getLotSize` and `qty` now match the backtester. Check strategies with a fixed `qty` on them before you update, as
+  explained at the top.
+- **What each leg sends** on a strategy could show a wrong size when the code changes an input or gives `placeOrder` both
+  `qty` and `lots`. It now follows sizes through variables, helper functions and `self.getLotSize`, and says when a size
+  will be refused. This changes only the preview, not what is sent.
 - Changing an MCX contract's lot size in Settings now also changes the quantity sent to Kotak Neo.
 - **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
   refreshed the page.
