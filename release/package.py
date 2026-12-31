@@ -74,8 +74,6 @@ if __name__ == "__main__":
     expected = {
         "volrix-manager.pyz",
         "volrix-windows-x64.exe",
-        "volrix-macos-arm64",
-        "volrix-macos-x64",
         "volrix-linux-arm64",
         "volrix-linux-x64",
     }

@@ -53,6 +53,8 @@ Update outside trading hours. Volrix restarts, and there is a database migration
   static IP is a dropdown.
 - Volrix counts installs once a day with a random ID and the app version. Turn it off in **Settings → Usage
   statistics → Count this install** ([details](docs/telemetry.md#install-count)).
+- Releases no longer include separate macOS apps. The install command on macOS uses `volrix-manager.pyz`, as before. If you
+  installed with one of the apps, keep it: it still downloads and installs updates.
 
 ### Fixed
 
