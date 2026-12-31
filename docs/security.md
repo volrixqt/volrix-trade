@@ -16,11 +16,11 @@ A fresh managed workspace uses the `volrix-trade-managed` project and Docker-gen
 
 To resume update checks automatically, configure your operating system to run the saved installer with the single argument `resume` at user sign-in, after Docker starts. This optional command waits for the existing backend and frontend, then starts the manager without opening the browser. It never installs a new workspace, starts stopped services or recovers an interrupted update. Use the same user and Docker context as the original installation. Remove the login entry to opt out.
 
-**Software updates** checks for a stable release every six hours and downloads it by default. Choose manual mode for on-demand checks only. Automatic installation is optional and limited to idle Paper workspaces without any live broker accounts. It can begin during the first 15 minutes of the chosen UTC hour. Keep the manager running. Normal source pushes never restart a workspace.
+**Software updates** checks for a stable release every six hours and downloads it by default. Choose manual mode for on-demand checks only. It never installs a release until you select **Update now**. Keep the manager running. Normal source pushes never restart a workspace.
 
 Before approving an update, stop active and scheduled strategies, resolve outstanding orders and reconciliation issues, sign in to each account and check positions independently with brokers. Avoid any trading or changes during maintenance. No software check can prevent activity originating outside the application.
 
-The manager stops the services, copies the Docker volumes and runs the new version against the copies. Allow space for a complete second set of volumes. If startup fails it attempts to restart the previous version against the original volumes. Previous volumes remain on the same disk and can accumulate. Keep independent backups of all volumes and the manager directory. Never remove old volumes without verifying the current installation and recovery copy.
+The manager stops the services, copies the Docker volumes and runs the new version against the copies. Allow space for a complete second set of volumes. If startup fails it attempts to restart the previous version against the original volumes. The volumes of the version before stay on the same disk, so you can go back one version. Anything older is deleted after an update, and so are its app images. Managers from v0.1.1 or earlier keep every copy. To replace one, stop it with `pause`, wait for it to exit, then run the newest installer. Keep independent backups of all volumes and the manager directory.
 
 If the manager reports an interrupted switch, check your broker accounts and run the saved manager with `recover` on the host. For a deliberate rollback, use `pause` to stop the manager, wait for it to exit, then invoke `restore`. This switches **all workspace data** to the earlier snapshot and can lose track of later trades. Confirm that both snapshots are safe to run and reconcile broker records before resuming. Review `~/.volrix-trade/updater.log` locally if an operation fails.
 
@@ -59,6 +59,25 @@ Back up the persistent volumes and the effective encryption key. Without that ke
 ## Upgrading an existing install
 
 These steps apply to source installations. Managed installations use the sidebar as described above.
+
+On a source installation, **Software updates** in the sidebar compares your version with the newest GitHub release and shows the command to update. It never updates by itself. Without one-click updates, the backend asks `api.github.com` at most every six hours while the app is open in a browser, or when you select **Check now**. The request carries no account or workspace data. Run the command in the folder you installed from. Servers set up with `deploy/cloud-init.sh` use `/opt/volrix-trade`, as root.
+
+### One-click updates for a source install
+
+Turn them on by running the installer with `VOLRIX_UPDATER=on`, from the folder you installed from. Add your usual `VOLRIX_ACCESS`, for example `VOLRIX_ACCESS=public VOLRIX_UPDATER=on ./scripts/install.sh`. Use `VOLRIX_UPDATER=off` to remove them again.
+
+This adds an `updater` container. It mounts the Docker socket, which gives it **full control of the machine**. It publishes no ports, and sits on its own network away from the other containers. The backend, which faces the browser, never gets the socket. It can only leave a request to check, download or install the newest release.
+
+- **You decide when.** The updater looks for a release every six hours. It downloads and installs only when you select it in **Software updates**.
+- **You are warned first.** Before it restarts, Volrix lists running strategies, open legs and positions, pending orders, and accounts it couldn't check, such as signed-out ones. You can update anyway. While it restarts, nothing watches stop-losses or exits. If something new turns up after you confirm, the update stops and asks again.
+- **Only signed releases.** It verifies the Ed25519 signature with the key in `release/release.pub`. The source must match the signed commit, and images are pulled by the signed digest.
+- **Your data is copied first.** Volrix stops, and its data volumes are copied to `<project>_<volume>-before-<version>-<id>`. Tick archives and Caddy certificates are not copied. If the new version can't start, the updater restores the copy and the previous version. The copy from the last successful update stays on the same disk until the next one, so keep your own backups too.
+- **Old files are cleaned up.** After a successful update, the images of earlier releases are deleted, and so is Docker build cache that nothing on the machine has used for a week.
+- **Interrupted updates recover.** After a crash or reboot, the updater finishes the update or restores the previous version.
+
+It needs a Git checkout without edited files or commits of your own, with all Compose files inside that folder, and Docker at `/var/run/docker.sock`. Check a failed update with `docker logs <project>-updater-job`.
+
+### Manual steps
 
 The default Compose project names remain `volrix-live` for production and `volrix-live-staging` for staging. Check `docker compose ls` and preserve any project name override. A different directory on the same Docker host can reuse the same containers and volumes. Use an isolated Docker host for a separate deployment.
 

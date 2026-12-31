@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import BrokerAccount, Leg, Order, Strategy, TestOrder
+from ..models import Leg, Order, Strategy, TestOrder
 
 
 async def activity(db: AsyncSession):
@@ -16,7 +16,6 @@ async def activity(db: AsyncSession):
                 select(TestOrder.id)
                 .where(TestOrder.state.not_in(("filled", "cancelled", "rejected")))
                 .exists(),
-                select(BrokerAccount.id).where(BrokerAccount.broker != "paper").exists(),
             )
         )
     ).one()

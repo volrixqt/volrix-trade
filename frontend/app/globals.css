@@ -7725,6 +7725,13 @@ tr[data-selected] .sc-name {
 .software-warning {
   color: var(--warning);
   background: var(--warning-tint);
+  white-space: normal;
+}
+
+.software-warning ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+  list-style: disc;
 }
 
 .software-panel [role="alert"] {

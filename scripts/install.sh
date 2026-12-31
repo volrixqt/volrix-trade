@@ -16,6 +16,7 @@ fi
 ref=${VOLRIX_REF:-}
 access=${VOLRIX_ACCESS:-}
 domain=${VOLRIX_DOMAIN:-}
+updater=${VOLRIX_UPDATER:-}
 local_url=http://localhost:8080
 
 if has_source "$dir" && [ ! -e "$dir/.git" ]; then
@@ -126,7 +127,14 @@ release_images() {
   tag=$(git tag --points-at HEAD 2>/dev/null | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1)
   [ -n "$tag" ] || return 1
   echo "Downloading the published images for $tag instead of building them."
-  for target in runtime greeks strategy frontend; do
+  targets="runtime greeks strategy frontend"
+  pairs="keys:runtime backend:runtime scheduler:runtime engine:runtime legs:runtime egress:runtime
+    stream:greeks history:greeks strategy:strategy frontend:frontend"
+  if [ "$updater" = on ]; then
+    targets="$targets updater"
+    pairs="$pairs updater:updater"
+  fi
+  for target in $targets; do
     image=$registry-$target:$tag
     if ! docker pull --quiet "$image" > /dev/null 2>&1 ||
       [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" != "$commit" ]; then
@@ -134,12 +142,29 @@ release_images() {
       return 1
     fi
   done
-  for pair in keys:runtime backend:runtime scheduler:runtime engine:runtime legs:runtime egress:runtime \
-    stream:greeks history:greeks strategy:strategy frontend:frontend; do
+  for pair in $pairs; do
     service=${pair%%:*}
-    name=$(docker compose config --images "$service") && [ -n "$name" ] || return 1
+    # Newer Compose versions also list the images of everything the service depends on.
+    name=$(docker compose --profile updater config --images "$service" | grep -E -- "-$service(:[^:/]*)?\$" | head -n 1)
+    if [ -z "$name" ]; then
+      echo "Couldn't tell which image $service uses, so building the images here instead." >&2
+      return 1
+    fi
     docker tag "$registry-${pair#*:}:$tag" "$name" || return 1
   done
+  released=$tag
+}
+
+# Frees the images of earlier releases, and build cache that nothing has used for a week. Docker keeps what is in use.
+clean_up() {
+  if [ -n "$released" ]; then
+    for target in $targets; do
+      docker image ls --format '{{.Repository}}:{{.Tag}}' "$registry-$target" 2>/dev/null | while read -r old; do
+        [ "$old" = "$registry-$target:$released" ] || docker rmi "$old" > /dev/null 2>&1 || true
+      done
+    done
+  fi
+  docker builder prune -af --filter until=168h > /dev/null 2>&1 || true
 }
 
 place() {
@@ -227,6 +252,36 @@ if [ "$access" = public ] && [ -z "$(docker compose ps -q --status running caddy
   fi
 fi
 
+case "$updater" in
+  on|off|"") ;;
+  *) echo "Choose VOLRIX_UPDATER=on or VOLRIX_UPDATER=off." >&2; exit 1 ;;
+esac
+if [ "$updater" != off ] && { [ ! -d .git ] || [ ! -f deploy/updater.Dockerfile ]; }; then
+  if [ "$updater" = on ]; then
+    echo "One-click updates need a Git checkout of a version that has them. Leaving them off." >&2
+  fi
+  updater=off
+fi
+if [ -z "$updater" ]; then
+  updater=off
+  if grep -Eq '^COMPOSE_PROFILES=.*updater' .env; then
+    updater=on
+  elif interactive; then
+    cat > /dev/tty <<'EOF2'
+
+Turn on one-click updates? You could then update from Software updates in the app. Nothing is installed until you ask.
+This adds a small container that controls Docker, which means full control of this machine.
+EOF2
+    case $(ask "Turn on one-click updates? [y/N]: ") in
+      y|Y|yes|Yes|YES) updater=on ;;
+    esac
+  fi
+fi
+extra=""
+if [ "$updater" = on ]; then
+  extra=updater
+fi
+
 ip=""
 if [ "$access" = public ]; then
   ip=$(public_ip)
@@ -246,8 +301,9 @@ else
   set_env PUBLIC_URL "$local_url"
 fi
 
+released=""
 running=$(docker compose ps -q --status running backend 2>/dev/null || true)
-release_images || docker compose build
+release_images || docker compose ${extra:+--profile "$extra"} build
 
 code=""
 if [ "$access" = public ]; then
@@ -269,17 +325,22 @@ if [ "$access" = public ]; then
   if [ -n "$ip" ]; then
     set_env PUBLIC_URL "http://$ip"
   fi
-  set_env COMPOSE_PROFILES public
+  set_env COMPOSE_PROFILES "public${extra:+,$extra}"
 else
   place --local > /dev/null
-  set_env COMPOSE_PROFILES ""
+  set_env COMPOSE_PROFILES "$extra"
   docker compose rm -sf caddy > /dev/null 2>&1 || true
+fi
+
+if [ "$updater" = off ] && [ -f deploy/updater.Dockerfile ]; then
+  docker compose rm -sf updater > /dev/null 2>&1 || true
 fi
 
 docker compose up -d
 if [ -n "$running" ]; then
   docker compose restart backend
 fi
+clean_up
 
 echo
 if [ "$access" = public ]; then

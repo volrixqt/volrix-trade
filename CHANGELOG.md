@@ -15,16 +15,32 @@
   user ID and password. It works with HTTP and HTTPS proxies.
 - **Kotak Neo** accounts can place MCX orders. Update the instrument lists once after upgrading to turn them on.
 - Brokers show their own logos instead of initials.
+- On source installs, **Software updates** in the sidebar shows when a new release is out, with its notes and the command to
+  update. It used to only link to the releases on GitHub. The app now checks GitHub for this every six hours while it is open.
+- **One-click updates for source installs and servers.** Turn them on in the installer to download and install a release from
+  **Software updates**. Nothing is downloaded or installed until you ask. It warns you about running strategies, open orders
+  and positions, and signed-out accounts, and you can update anyway. It backs up your data first, and goes back to the
+  previous version if the new one doesn't start. It runs in a small container that restarts with the machine and has full
+  control of Docker, so it is off unless you turn it on.
+- One-command installs keep one backup of your data, from the version before the current one. They used to keep a full copy
+  from every update, along with its app images, and slowly filled the disk. On an existing install, `pause` the manager
+  and run the newest installer once to get this.
+- Updating a source install frees disk space: it deletes the images of earlier releases, and Docker build cache that nothing
+  has used for a week.
 - You can edit a broker's details right where its login failed, while adding it or during setup, instead of finishing first
   and opening the account.
 
 ### Changed
 
+- Updates are installed only when you ask. The option to install them automatically on paper-only workspaces is gone, and
+  workspaces that had it on now download the release and wait for you.
 - The broker account page and the forms to add or edit a broker are shorter. Help is behind the ⓘ next to each field, and the
   static IP is a dropdown.
 
 ### Fixed
 
+- Installing or updating from source on a release downloads the published images again. With newer versions of Docker Compose the
+  installer built everything on your machine instead, which took 10 to 25 minutes and filled the disk with build cache.
 - **New strategy** opens empty after you create a strategy. It used to still show the one you had just created, until you
   refreshed the page.
 - On **New strategy**, a failed load of your Volrix account can be retried, and a slow import no longer replaces what you

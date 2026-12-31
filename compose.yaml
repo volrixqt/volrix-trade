@@ -45,6 +45,8 @@ services:
       - encryption-key:/run/volrix/encryption:ro
       - service-key:/run/volrix/service:ro
       - app-data:/data
+      - updater-status:/run/release/status:ro
+      - updater-inbox:/run/release/inbox
     depends_on:
       keys: {condition: service_completed_successfully}
       nats: {condition: service_started}
@@ -447,7 +449,28 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  updater:
+    build:
+      context: .
+      dockerfile: deploy/updater.Dockerfile
+      target: updater
+    profiles: [updater]
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - updater-data:/var/lib/updater
+      - updater-status:/run/release/status
+      - updater-inbox:/run/release/inbox
+    networks: [updater]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
 networks:
+  updater:
   sandbox:
     internal: true
     ipam:
@@ -474,3 +497,6 @@ volumes:
   bus-strategy:
   nats-auth:
   redis-auth:
+  updater-data:
+  updater-status:
+  updater-inbox:

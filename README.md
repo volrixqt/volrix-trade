@@ -118,7 +118,7 @@ The [hosting guide](docs/hosting.md) covers sizing, firewalls, HTTPS and manual 
 ## Updates and backups
 
 - **One-command install:** use **Software updates** in the sidebar. It backs up your data before each update and can roll back.
-- **Source install:** back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`.
+- **Source install:** **Software updates** tells you when a release is out and gives you the command to run. Back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`. Add `VOLRIX_ACCESS=public` if the app is reachable publicly. Or turn on [one-click updates](docs/security.md#one-click-updates-for-a-source-install) once and update from the app.
 
 Back up the Docker volumes (`app-data` holds your database) and your keys (`.env` and `service.env`). See [keys and backups](docs/security.md#where-the-keys-come-from).
 
@@ -150,6 +150,7 @@ On a public install, the terminal prints a **one-time setup code** for creating 
 | `VOLRIX_ACCESS` | `local` (this machine only) or `public` (Caddy on ports 80 and 443). |
 | `VOLRIX_DOMAIN` | Link a domain and serve it over HTTPS. |
 | `VOLRIX_REF` | Install a release (`v1.2.3`), the newest release (`latest`) or a commit. Needs a Git checkout. |
+| `VOLRIX_UPDATER` | `on` or `off`: [one-click updates](docs/security.md#one-click-updates-for-a-source-install) from the app. Off unless you turn it on. |
 | `VOLRIX_BUILD` | `1` builds the images on your machine instead of downloading them. |
 | `VOLRIX_IMAGES` | Image name prefix for releases (default `ghcr.io/volrixqt/volrix-trade`). |
 | `VOLRIX_DIR` | Install folder (default: the current checkout, otherwise `volrix-trade`). |

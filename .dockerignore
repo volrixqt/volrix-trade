@@ -100,5 +100,7 @@ tests/*
 !example.env
 !release/launcher.py
 !release/package.py
+!release/updater.py
+!release/release.pub
 !deploy/nats.conf
 !deploy/Caddyfile
