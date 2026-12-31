@@ -363,6 +363,10 @@ def poll():
                     current = update(state, current, pending)
                     if current == pending:
                         pending = None
+                except Exception:
+                    # Its data copy is no use any more. A new attempt starts from a fresh one.
+                    pending = None
+                    raise
                 finally:
                     tidy(pending)
             elif action in ("check", "download") or (state["mode"] != "manual" and time.time() >= due):
