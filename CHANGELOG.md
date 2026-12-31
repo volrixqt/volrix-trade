@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
+
+### Updating
+
+Update outside trading hours, because Volrix restarts.
+
+- **From v0.1.2:** there is nothing else to do.
+- **From v0.1.1:** first read **Updating from v0.1.1** in the
+  [v0.1.2 notes](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2). Those steps still apply.
+  **Strategies that use a fixed `qty` on MCX can send a different order size**: `qty=100` on GOLDM is now 10 lots, where it
+  used to be 1.
 
 ### Added
 
