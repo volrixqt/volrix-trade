@@ -51,7 +51,6 @@ jobs:
   images:
     if: github.event_name == 'push'
     needs: checks
-    environment: stable
     runs-on: ubuntu-24.04
     permissions:
       contents: read
