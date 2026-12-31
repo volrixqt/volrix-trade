@@ -18,7 +18,8 @@ from market_data.stream.candles.clock import SessionClock
 from market_data.stream.config.candles import CLOCK_CLOSE_MS
 from release import launcher
 from release.launcher import verify
-from release.package import build, sign
+from release.notes import notes
+from release.package import build, shorten, sign
 
 
 def test_opt_in_and_withdrawal(monkeypatch):
@@ -138,3 +139,16 @@ def test_only_the_previous_version_is_kept(tmp_path, monkeypatch, interrupted):
     else:
         assert sorted(removed) == sorted([*mine[:4], app + names[0], app + names[1]])
         assert left == set(names[2:])
+
+
+def test_release_notes():
+    changelog = "# Changelog\n\n## Unreleased\n\n## [0.1.10](x) - day\n\nTen\n\n### Fixed\n\n- One\n\n## [0.1.1](x)\n\nFirst\n"
+    assert notes(changelog, "v0.1.10") == "Ten\n\n### Fixed\n\n- One"
+    assert notes(changelog, "v0.1.1") == "First"
+    with pytest.raises(SystemExit):
+        notes(changelog, "v0.1.2")
+    long = shorten("Intro\n" + "\n- An entry" * 400)
+    assert len(long) <= 3000 and long.endswith(
+        "- An entry\n\nThe full list is on the release page on GitHub."
+    )
+    assert shorten("Short") == "Short"

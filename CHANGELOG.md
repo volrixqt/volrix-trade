@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## [0.1.2](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2) - 2026-12-31
+
+### Updating from v0.1.1
+
+Update outside trading hours. Volrix restarts, and there is a database migration.
+
+- **One-command install:** v0.1.1 only updates when nothing is open. Stop your strategies, close open orders and positions,
+  and sign in to every broker account, or delete the ones you don't use. Then select **Update now** in **Software updates**.
+  Later updates only warn you about these.
+- **Source install or server:** back up first, then follow
+  [these steps](https://github.com/volrixqt/volrix-trade/blob/main/docs/security.md#updating-a-source-install-from-v011).
+  They run the new installer directly, because the one in v0.1.1 can build everything on your machine, which is slow.
+- Volrix now counts installs once a day with a random ID and the app version. Turn it off in **Settings → Usage statistics**.
 
 ### Added
 

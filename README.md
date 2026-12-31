@@ -118,7 +118,7 @@ The [hosting guide](docs/hosting.md) covers sizing, firewalls, HTTPS and manual 
 ## Updates and backups
 
 - **One-command install:** use **Software updates** in the sidebar. It backs up your data before each update and can roll back.
-- **Source install:** **Software updates** tells you when a release is out and gives you the command to run. Back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`. Add `VOLRIX_ACCESS=public` if the app is reachable publicly. Or turn on [one-click updates](docs/security.md#one-click-updates-for-a-source-install) once and update from the app.
+- **Source install:** **Software updates** tells you when a release is out and gives you the command to run. Back up first, then rerun the installer on the newest release: `VOLRIX_REF=latest ./scripts/install.sh`. Add `VOLRIX_ACCESS=public` if the app is reachable publicly. Or turn on [one-click updates](docs/security.md#one-click-updates-for-a-source-install) once and update from the app. On v0.1.1 or earlier, follow [these steps](docs/security.md#updating-a-source-install-from-v011) instead.
 
 Back up the Docker volumes (`app-data` holds your database) and your keys (`.env` and `service.env`). See [keys and backups](docs/security.md#where-the-keys-come-from).
 

@@ -62,6 +62,33 @@ These steps apply to source installations. Managed installations use the sidebar
 
 On a source installation, **Software updates** in the sidebar compares your version with the newest GitHub release and shows the command to update. It never updates by itself. Without one-click updates, the backend asks `api.github.com` at most every six hours while the app is open in a browser, or when you select **Check now**. The request carries no account or workspace data. Run the command in the folder you installed from. Servers set up with `deploy/cloud-init.sh` use `/opt/volrix-trade`, as root.
 
+### Updating a source install from v0.1.1
+
+Run the newer installer directly this once. The one in v0.1.1 can build every image on your machine instead of downloading it, which takes 10 to 25 minutes and a lot of disk space. Work in the folder you installed from, outside trading hours, with strategies stopped and no open orders or positions.
+
+1. Stop Volrix and back up your data and keys. The backup holds your broker logins, so keep it private. `volrix-live` is the default project name; `docker compose ls -a` shows yours.
+
+   ```bash
+   docker compose stop
+   mkdir -m 700 ../volrix-backup
+   cp .env service.env ../volrix-backup/
+   for volume in app-data encryption-key service-key; do
+     docker run --rm -v "volrix-live_$volume:/from:ro" alpine tar cf - -C /from . > "../volrix-backup/$volume.tar"
+   done
+   ```
+
+2. Update. Add `VOLRIX_ACCESS=public` before `./scripts/install.sh` if the app is reachable publicly. The installer offers to turn on one-click updates.
+
+   ```bash
+   git fetch --tags origin
+   git checkout "$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+   ./scripts/install.sh
+   ```
+
+3. Check your accounts and strategies in the app before you trade.
+
+If you use your own reverse proxy, run `docker compose up -d --build` instead of the installer, which would reset your address.
+
 ### One-click updates for a source install
 
 Turn them on by running the installer with `VOLRIX_UPDATER=on`, from the folder you installed from. Add your usual `VOLRIX_ACCESS`, for example `VOLRIX_ACCESS=public VOLRIX_UPDATER=on ./scripts/install.sh`. Use `VOLRIX_UPDATER=off` to remove them again.

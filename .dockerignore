@@ -99,6 +99,7 @@ tests/*
 !scripts/init-env.sh
 !example.env
 !release/launcher.py
+!release/notes.py
 !release/package.py
 !release/updater.py
 !release/release.pub
