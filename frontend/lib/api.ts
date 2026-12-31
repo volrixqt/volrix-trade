@@ -1434,7 +1434,13 @@ export type OutlineInput = {
   expression?: string;
 };
 
-export type OutlineAmount = { value?: number; input?: string; expression?: string } | null;
+export type OutlineAmount = {
+  value?: number;
+  input?: string;
+  times?: number;
+  lot_sizes?: number;
+  expression?: string;
+} | null;
 
 export type OutlineLeg = {
   line: number;
