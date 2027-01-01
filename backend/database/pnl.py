@@ -22,6 +22,8 @@ async def minute_rows(db: AsyncSession, where: list[Any], first: date, last: dat
             StrategyPnl.total,
             StrategyPnl.open_legs,
             StrategyPnl.currency,
+            StrategyPnl.day_booked,
+            StrategyPnl.day_open,
         )
         .where(*where, StrategyPnl.day >= first, StrategyPnl.day <= last)
         .order_by(StrategyPnl.day, StrategyPnl.minute)
@@ -51,6 +53,8 @@ async def day_end_rows(db: AsyncSession, where: list[Any], lower: date, upper: d
             StrategyPnl.total,
             StrategyPnl.open_legs,
             StrategyPnl.currency,
+            StrategyPnl.day_booked,
+            StrategyPnl.day_open,
         )
         .join(
             bounds,

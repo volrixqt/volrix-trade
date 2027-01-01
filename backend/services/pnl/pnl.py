@@ -22,6 +22,7 @@ from . import series
 
 Scope = Literal["all", "account", "strategy", "strategy_account"]
 Mode = Literal["live", "paper"]
+CountFrom = Literal["today", "entry"]
 MAX_DAYS = 3660
 CARRY_DAYS = 7
 PRICE_LIMIT = 100_000
@@ -88,10 +89,17 @@ def _scaled(value: float | None, factor: float) -> float | None:
 
 
 def _row(found: tuple, rate: float | None) -> series.Row:
-    strategy, account, day, minute, booked, opened, total, legs, currency = found
+    strategy, account, day, minute, booked, opened, total, legs, currency, *of_day = found
     factor = rate if rate is not None and currency == "USD" else 1.0
     return series.Row(
-        (strategy, account), day, minute, booked * factor, _scaled(opened, factor), _scaled(total, factor), legs
+        (strategy, account),
+        day,
+        minute,
+        booked * factor,
+        _scaled(opened, factor),
+        _scaled(total, factor),
+        legs,
+        *(_scaled(value, factor) for value in of_day),
     )
 
 
@@ -203,6 +211,7 @@ async def read_series(
     end: Annotated[str | None, Query(alias="to")] = None,
     days: Annotated[int | None, Query(ge=1, le=MAX_DAYS)] = None,
     run_id: str | None = None,
+    count_from: CountFrom = "entry",
 ) -> dict[str, Any]:
     currency = currency.upper()
     if currency not in pnl.DIGITS:
@@ -255,7 +264,8 @@ async def read_series(
     carry = await _carry(db, where, first, rate)
     accounts, strategies = await _names(db)
     await db.commit()
-    points = series.minutes(rows, pnl.DIGITS[currency], carry)
+    daily = count_from == "today" and run is None
+    points = series.minutes(rows, pnl.DIGITS[currency], carry, daily)
     if run is not None:
         points = series.since(points, run.started_at, run.ended_at, pnl.DIGITS[currency])
     try:
@@ -278,6 +288,7 @@ async def read_series(
         "currency": currency,
         "usd_inr": rate,
         "interval": interval,
+        "count_from": "today" if daily else "entry",
         "strategy_id": strategy_id,
         "account_id": account_id,
         "run_id": run_id or None,

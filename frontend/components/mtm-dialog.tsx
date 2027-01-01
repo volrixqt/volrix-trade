@@ -15,9 +15,9 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, toApiError } from "@/lib/api";
+import { api, toApiError, type CountFrom } from "@/lib/api";
 import { todayIst } from "@/lib/format";
-import { formatMoney } from "@/lib/monitor";
+import { formatMoney, usePnlView } from "@/lib/monitor";
 import {
   INTERVALS,
   MAX_SERIES,
@@ -264,6 +264,7 @@ function useChartData(
   scopes: PnlScopes | undefined,
   currency: PnlCurrency,
   interval: PnlInterval,
+  countFrom: CountFrom,
   elapsed: boolean,
 ) {
   return useMemo(() => {
@@ -276,7 +277,9 @@ function useChartData(
     };
     const shownData = items.map((item, index) => {
       const previous = store[latest[specKey(item.spec)]]?.data;
-      return store[keys[index]]?.data ?? (previous?.currency === currency ? previous : undefined);
+      const same =
+        previous?.currency === currency && (item.spec.kind === "run" || previous.count_from === countFrom);
+      return store[keys[index]]?.data ?? (same ? previous : undefined);
     });
     const inputs = items.map((item, index) => ({
       key: specKey(item.spec),
@@ -285,7 +288,7 @@ function useChartData(
       bars: shownData[index]?.bars ?? [],
     }));
     return { shownData, inputs, data: chartData(inputs, interval, elapsed) };
-  }, [items, pathKey, store, latest, scopes, currency, interval, elapsed]);
+  }, [items, pathKey, store, latest, scopes, currency, interval, countFrom, elapsed]);
 }
 
 type Shown = { runs: Set<number>; strategies: Set<number>; accounts: Set<number> };
@@ -399,6 +402,7 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
   const storedMas = useStored(MA_KEY);
   const mas = useMemo(() => parseMas(storedMas), [storedMas]);
   const now = useNow(30_000);
+  const [countFrom, swapCountFrom] = usePnlView();
 
   const remembered = useMemo(() => {
     const known = scopes.data;
@@ -429,6 +433,7 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
     seriesPath(
       specTarget(item.spec, scopes.data, currency),
       interval,
+      item.spec.kind === "run" ? "entry" : countFrom,
       item.spec.kind === "run" ? {} : rangeQuery(view.range, today),
     ),
   );
@@ -443,6 +448,7 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
     scopes.data,
     currency,
     interval,
+    countFrom,
     elapsed,
   );
   const focus = items.some((item) => specKey(item.spec) === focusKey) ? focusKey : specKey(items[0].spec);
@@ -561,7 +567,9 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
       : elapsed
         ? "Runs lined up from their start"
         : interval === "1d" || data.days[0] !== data.days[data.length - 1]
-          ? `${dayLabel(data.days[0])} – ${dayLabel(data.days[data.length - 1])}`
+          ? countFrom === "today" && !allRuns && point
+            ? `On ${dayLabel(point.day, "long")}`
+            : `${dayLabel(data.days[0])} – ${dayLabel(data.days[data.length - 1])}`
           : data.days[0] === today
             ? "Today"
             : dayLabel(data.days[0], "long");
@@ -595,12 +603,23 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
                 Run windows
               </span>
             ) : (
-              <Segmented
-                label="Range"
-                value={view.range}
-                options={RANGES.map((item) => ({ id: item.id, label: item.label }))}
-                onChange={(range) => setView({ range })}
-              />
+              <>
+                <Segmented
+                  label="Count P&L from"
+                  value={countFrom}
+                  options={[
+                    { id: "today", label: view.range === "1D" ? "P&L today" : "P&L by day" },
+                    { id: "entry", label: "From entry" },
+                  ]}
+                  onChange={(next) => next !== countFrom && swapCountFrom()}
+                />
+                <Segmented
+                  label="Range"
+                  value={view.range}
+                  options={RANGES.map((item) => ({ id: item.id, label: item.label }))}
+                  onChange={(range) => setView({ range })}
+                />
+              </>
             )}
             <label className="mtm-select" title="Bar interval">
               <span className="visually-hidden">Interval</span>
@@ -854,7 +873,7 @@ function MtmDialog({ initial, onClose }: { initial: MtmOpen; onClose: () => void
                 height={420}
                 hover={shownHover}
                 onHover={setHover}
-                animate={`${interval}|${view.range}|${type}|${items.length}`}
+                animate={`${countFrom}|${interval}|${view.range}|${type}|${items.length}`}
                 price={line}
               />
             )}

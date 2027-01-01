@@ -1,3 +1,5 @@
+import type { CountFrom } from "./api";
+
 export type PnlScope = "all" | "account" | "strategy" | "strategy_account";
 export type PnlMode = "live" | "paper";
 export type PnlCurrency = "INR" | "USD";
@@ -23,6 +25,7 @@ export type PnlSeries = {
   mode: PnlMode;
   currency: PnlCurrency;
   interval: PnlInterval;
+  count_from: CountFrom;
   strategy_id: number | null;
   account_id: number | null;
   run_id: string | null;
@@ -139,12 +142,18 @@ export type SeriesTarget = {
   runId?: string | null;
 };
 
-export function seriesPath(target: SeriesTarget, interval: PnlInterval, extra: Record<string, string>): string {
+export function seriesPath(
+  target: SeriesTarget,
+  interval: PnlInterval,
+  countFrom: CountFrom,
+  extra: Record<string, string>,
+): string {
   const params = new URLSearchParams({
     scope: target.scope,
     mode: target.mode,
     currency: target.currency,
     interval,
+    count_from: countFrom,
     ...extra,
   });
   if (target.strategyId !== undefined && target.strategyId !== null)

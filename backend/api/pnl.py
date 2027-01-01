@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from ..database.session import Db
 from ..services.access.auth import current_user
 from ..services.pnl import pnl
-from ..services.pnl.pnl import MAX_DAYS, Mode, Scope
+from ..services.pnl.pnl import MAX_DAYS, CountFrom, Mode, Scope
 
 router = APIRouter(prefix="/api/pnl", dependencies=[Depends(current_user)])
 
@@ -26,9 +26,10 @@ async def read_series(
     end: Annotated[str | None, Query(alias="to")] = None,
     days: Annotated[int | None, Query(ge=1, le=MAX_DAYS)] = None,
     run_id: str | None = None,
+    count_from: CountFrom = "entry",
 ) -> dict[str, Any]:
     return await pnl.read_series(
-        db, scope, mode, currency, interval, strategy_id, account_id, start, end, days, run_id
+        db, scope, mode, currency, interval, strategy_id, account_id, start, end, days, run_id, count_from
     )
 
 

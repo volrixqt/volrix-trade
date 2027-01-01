@@ -11,6 +11,7 @@ from core.scheduling.market_calendar import IST
 
 from ...database import strategies as queries
 from ...database.session import ReadSessionLocal, SessionLocal
+from ..monitor.day_pnl import Starts, day_starts, today_amounts
 from . import pnl
 
 log = logging.getLogger("volrix.strategies.mtm")
@@ -26,6 +27,8 @@ class Point:
     open: float | None = 0.0
     held: float = 0.0
     open_legs: int = 0
+    day_booked: float = 0.0
+    day_open: float | None = 0.0
 
     @property
     def total(self) -> float | None:
@@ -34,7 +37,13 @@ class Point:
     def values(self, digits: int) -> tuple:
         rounded = None if self.open is None else round(self.open, digits)
         total = None if self.total is None else round(self.total, digits)
-        return round(self.booked, digits), rounded, total, round(self.held, 8), self.open_legs
+        day = (None, None) if self.day_open is None else (round(self.day_booked, digits), round(self.day_open, digits))
+        return round(self.booked, digits), rounded, total, round(self.held, 8), self.open_legs, *day
+
+    def add(self, open_value: float | None, day_open: float | None, day_booked: float) -> None:
+        self.open = None if open_value is None or self.open is None else self.open + open_value
+        self.day_open = None if day_open is None or self.day_open is None else self.day_open + day_open
+        self.day_booked += day_booked
 
 
 def _number(value: Any) -> float:
@@ -44,7 +53,9 @@ def _number(value: Any) -> float:
         return 0.0
 
 
-def points(snapshots: list[dict[str, Any]], marks: dict[str, pnl.Mark]) -> dict[Key, Point]:
+def points(
+    snapshots: list[dict[str, Any]], marks: dict[str, pnl.Mark], starts: Starts, today: str
+) -> dict[Key, Point]:
     out: dict[Key, Point] = defaultdict(Point)
     for snapshot in snapshots:
         strategy = str(snapshot.get("strategy_id") or "")
@@ -65,25 +76,24 @@ def points(snapshots: list[dict[str, Any]], marks: dict[str, pnl.Mark]) -> dict[
             booked = account.get("pnl")
             if booked is None:
                 booked = pnl.account_booked(snapshot.get("side"), account, snapshot.get("lot_size"), digits)
-            point.booked += _number(booked)
-            held = _number(account.get("entered")) - _number(account.get("exited"))
-            if held <= 0:
-                continue
-            point.held += held
-            point.open_legs += 1
-            value = pnl.open_pnl(
-                snapshot.get("side"), account.get("entry_avg"), price, held, snapshot.get("lot_size"), digits
-            )
-            if value is None or point.open is None:
-                point.open = None
-            else:
-                point.open += value
+            booked = _number(booked)
+            point.booked += booked
+            held = max(_number(account.get("entered")) - _number(account.get("exited")), 0.0)
+            value: float | None = 0.0
+            if held > 0:
+                point.held += held
+                point.open_legs += 1
+                value = pnl.open_pnl(
+                    snapshot.get("side"), account.get("entry_avg"), price, held, snapshot.get("lot_size"), digits
+                )
+            point.add(value, *today_amounts(snapshot, account, starts, today, held, value, booked))
     return dict(out)
 
 
 class Recorder:
-    def __init__(self, redis: Any) -> None:
-        self.redis = redis
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.redis = getattr(app.state, "redis", None)
         self.last: dict[Key, tuple] = {}
 
     async def snapshots(self, day: date) -> list[dict[str, Any]]:
@@ -92,16 +102,21 @@ class Recorder:
             return [row for row in rows if isinstance(row, dict)]
 
     def rows(
-        self, minute: datetime, day: date, snapshots: list[dict[str, Any]], marks: dict[str, pnl.Mark]
+        self,
+        minute: datetime,
+        day: date,
+        snapshots: list[dict[str, Any]],
+        marks: dict[str, pnl.Mark],
+        starts: Starts,
     ) -> list[dict[str, Any]]:
         rows = []
-        for key, point in points(snapshots, marks).items():
+        for key, point in points(snapshots, marks, starts, day.isoformat()).items():
             values = point.values(pnl.DIGITS[key[2]])
             remembered = self.last.get(key)
             if point.held <= 0 and remembered is not None and remembered[1:] == (day, *values):
                 continue
             self.last[key] = (minute, day, *values)
-            booked, open_value, total, held, open_legs = values
+            booked, open_value, total, held, open_legs, day_booked, day_open = values
             rows.append(
                 {
                     "strategy_id": key[0],
@@ -114,6 +129,8 @@ class Recorder:
                     "total": total,
                     "held": held,
                     "open_legs": open_legs,
+                    "day_booked": day_booked,
+                    "day_open": day_open,
                 }
             )
         return rows
@@ -125,7 +142,8 @@ class Recorder:
             return 0
         keys = {str(s.get("instrument") or "") for s in snapshots}
         marks = await pnl.marks(self.redis, keys) if self.redis is not None else {}
-        rows = self.rows(minute, day, snapshots, marks)
+        starts = await day_starts(self.app, snapshots, day.isoformat())
+        rows = self.rows(minute, day, snapshots, marks, starts)
         if not rows:
             return 0
         async with SessionLocal() as db:
@@ -139,7 +157,7 @@ def minute_of(now: datetime) -> datetime:
 
 
 async def run(app) -> None:
-    recorder = Recorder(getattr(app.state, "redis", None))
+    recorder = Recorder(app)
     while True:
         now = datetime.now(UTC)
         start = minute_of(now)

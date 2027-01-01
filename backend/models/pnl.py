@@ -26,6 +26,9 @@ class StrategyPnl(Base):
     total: Mapped[float | None] = mapped_column(Float)
     held: Mapped[float] = mapped_column(Float, default=0.0)
     open_legs: Mapped[int] = mapped_column(Integer, default=0)
+    # The part of booked and open made that day. Empty while it isn't known, and in older rows.
+    day_booked: Mapped[float | None] = mapped_column(Float)
+    day_open: Mapped[float | None] = mapped_column(Float)
 
 
 class StrategyTrade(Base):

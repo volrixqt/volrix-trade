@@ -33,6 +33,8 @@ class Row:
     open: float | None
     total: float | None
     open_legs: int
+    day_booked: float | None = None
+    day_open: float | None = None
 
 
 @dataclass
@@ -58,6 +60,7 @@ class _Held:
 
 
 Carry = dict[Key, _Held]
+Before = dict[tuple[Key, date], float]
 
 
 def _utc(value: datetime) -> datetime:
@@ -69,8 +72,15 @@ def _order(row: Row) -> tuple:
 
 
 class _Walk:
-    def __init__(self, digits: int, carry: Carry | None) -> None:
+    """Follows every position's P&L from entry. With daily, each day's points hold only what that day made: a
+    position from an earlier day counts from the previous close. Rows recorded without those amounts count from the
+    last total of the day before."""
+
+    def __init__(self, digits: int, carry: Carry | None, daily: Before | None = None) -> None:
         self.digits = digits
+        self.daily = daily
+        self.shown: dict[Key, _Held] = {}
+        self.base: dict[Key, tuple[float, float]] = {}
         self.last: dict[Key, _Held] = dict(carry or {})
         self.held: dict[Key, _Held] = {}
         self.seen: set[Key] = set()
@@ -80,6 +90,21 @@ class _Walk:
         self.day = day
         self.seen = set()
         self.held = {key: value for key, value in self.last.items() if value.open_legs > 0}
+        self.base = {key: (value.total, value.booked) for key, value in self.held.items()}
+        self.shown = {key: self._of_day(key, value) for key, value in self.held.items()}
+
+    def _of_day(self, key: Key, held: _Held, row: Row | None = None) -> _Held:
+        if self.daily is None:
+            return held
+        total_before, booked_before = self.base.get(key, (0.0, 0.0))
+        total = held.total - total_before
+        if not held.open_legs:
+            booked = total
+        elif row is not None and row.day_booked is not None:
+            booked = float(row.day_booked)
+        else:
+            booked = held.booked - booked_before
+        return replace(held, total=total, booked=booked, open=total - booked)
 
     def take(self, row: Row) -> None:
         stored = float(row.booked or 0.0)
@@ -91,6 +116,9 @@ class _Walk:
         else:
             carried = 0.0
             before = None
+        made = self.daily.get((row.key, row.day)) if self.daily else None
+        if made is not None and row.key not in self.seen:
+            self.base[row.key] = (made + carried, self.base.get(row.key, (0.0, 0.0))[1])
         self.seen.add(row.key)
         booked = stored + carried
         legs = int(row.open_legs or 0)
@@ -102,11 +130,12 @@ class _Walk:
             held = _Held(booked + opened, booked, opened, legs, False, stored, carried)
         self.held[row.key] = held
         self.last[row.key] = held
+        self.shown[row.key] = self._of_day(row.key, held, row)
 
     def point(self, at: datetime) -> Minute | None:
         if self.day is None or not self.held:
             return None
-        values = self.held.values()
+        values = self.shown.values()
         return Minute(
             at=at,
             day=self.day,
@@ -118,8 +147,21 @@ class _Walk:
         )
 
 
-def minutes(rows: Iterable[Row], digits: int = 2, carry: Carry | None = None) -> list[Minute]:
-    walk = _Walk(digits, carry)
+def _before(rows: list[Row]) -> Before:
+    """What each position made before each day, from the day's last row that knows it, because a corrected close
+    counts for the whole day."""
+    out: Before = {}
+    for row in rows:
+        if row.total is not None and row.day_booked is not None and row.day_open is not None:
+            out[(row.key, row.day)] = float(row.total) - row.day_booked - row.day_open
+    return out
+
+
+def minutes(
+    rows: Iterable[Row], digits: int = 2, carry: Carry | None = None, daily: bool = False
+) -> list[Minute]:
+    rows = sorted(rows, key=_order)
+    walk = _Walk(digits, carry, _before(rows) if daily else None)
     out: list[Minute] = []
     current: datetime | None = None
 
@@ -130,7 +172,7 @@ def minutes(rows: Iterable[Row], digits: int = 2, carry: Carry | None = None) ->
         if found is not None:
             out.append(found)
 
-    for row in sorted(rows, key=_order):
+    for row in rows:
         at = _utc(row.minute)
         if row.day != walk.day:
             emit()

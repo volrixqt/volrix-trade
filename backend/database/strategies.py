@@ -335,7 +335,7 @@ async def upsert_pnl_points(db: AsyncSession, rows: list[dict[str, Any]]) -> Non
             index_elements=["strategy_id", "account_id", "currency", "minute"],
             set_={
                 name: statement.excluded[name]
-                for name in ("booked", "open", "total", "held", "open_legs", "day")
+                for name in ("booked", "open", "total", "held", "open_legs", "day", "day_booked", "day_open")
             },
         )
     )
