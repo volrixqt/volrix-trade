@@ -3045,6 +3045,7 @@
 .info-tip-panel ul {
   margin: 0;
   padding-left: 1rem;
+  list-style: disc;
 }
 
 .seg {

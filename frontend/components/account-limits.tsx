@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 
+import { InfoTip, Segmented } from "./compact-ui";
 import { TextField } from "./text-field";
 import { Button, Card, Notice, Skeleton } from "./ui";
 
@@ -26,22 +27,19 @@ const LABELS: Record<Amount, string> = {
   today_target: "Close if P&L rises to",
 };
 
+const MOVED_TIPS: Record<(typeof MOVED)[number], string> = {
+  today_stop: "Replaces the max loss until tomorrow. Use a minus sign for a loss: -3000 stops at that loss, 5000 protects that profit.",
+  today_target: "Replaces the max target until tomorrow. Use a minus sign for a loss: 25000 takes that profit, -2000 gets out once the loss is back to that.",
+};
+
 function hitName(hit: LimitHit) {
   if (hit.moved) return hit.kind === "max_loss" ? "moved stop" : "moved target";
   return hit.kind === "max_loss" ? "max loss" : "max target";
 }
 
-const COUNTS: { value: CountFrom; title: string; help: string }[] = [
-  {
-    value: "today",
-    title: "Today's move only",
-    help: "Counts from the previous day's closing price. What it made or lost on earlier days doesn't count.",
-  },
-  {
-    value: "entry",
-    title: "From entry",
-    help: "Counts everything since you entered, so an old loss or profit can reach the limit today.",
-  },
+const COUNTS: { value: CountFrom; label: string }[] = [
+  { value: "today", label: "Today's move only" },
+  { value: "entry", label: "From entry" },
 ];
 
 const shown = (value: number | null) => (value === null ? "" : String(value));
@@ -55,6 +53,8 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<"save" | "resume" | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Null until the user folds or unfolds it: then it's open only when something is moved.
+  const [moving, setMoving] = useState<boolean | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   usePolling(limits.reload, POLL_MS);
 
@@ -78,10 +78,15 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   function movedHint(name: (typeof MOVED)[number]) {
     const value = parsed(values[name]);
     const stop = name === "today_stop";
-    if (value === null || !Number.isFinite(value)) return stop ? "Empty: the max loss applies." : "Empty: the max target applies.";
+    if (value === null || !Number.isFinite(value)) return undefined;
     const amount = money(Math.abs(value), values.currency);
     if (stop) return value < 0 ? `Closes at a loss of ${amount}.` : `Closes if the profit falls back to ${amount}.`;
     return value > 0 ? `Closes at a profit of ${amount}.` : `Closes if the loss recovers to ${amount}.`;
+  }
+
+  function showErrors(wrong: Record<string, string>) {
+    setErrors(wrong);
+    if (MOVED.some((name) => wrong[name])) setMoving(true);
   }
 
   async function run(kind: "save" | "resume") {
@@ -100,7 +105,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
         if (value !== null && !Number.isFinite(value)) wrong[name] = "Enter a P&L, like -5000 or 5000, or leave it empty.";
       }
       if (Object.keys(wrong).length > 0) {
-        setErrors(wrong);
+        showErrors(wrong);
         return;
       }
     }
@@ -121,7 +126,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
       });
       onChange();
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) setErrors(error.fields);
+      if (error instanceof ApiError && Object.keys(error.fields).length > 0) showErrors(error.fields);
       else setMessage({ tone: "danger", text: toApiError(error).message });
     } finally {
       setBusy(null);
@@ -132,7 +137,27 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
     <Card
       title="Max loss and target for the day"
       badge="BETA"
-      description="When this account's strategy P&L reaches either amount, Volrix cancels its open entries, exits every strategy position at market, and lets no strategy enter here until the next day. Strategies keep running on their other accounts."
+      description={
+        <>
+          Reaching either one exits every strategy position here and blocks new entries until tomorrow.{" "}
+          <InfoTip label="How the limits work">
+            <ul>
+              <li>Counts all strategies on this account, open and booked, before charges.</li>
+              <li>Positional trades are closed too. Orders you place by hand aren&apos;t counted or closed.</li>
+              <li>Exits fill at market, so the final P&amp;L can pass the limit.</li>
+              <li>Each exit is sent once. If one fails, you get an alert and close that position yourself.</li>
+              <li>Strategies keep running on their other accounts.</li>
+            </ul>
+          </InfoTip>
+        </>
+      }
+      actions={
+        data && (
+          <span className="limit-pnl">
+            P&amp;L now <strong className="mono">{counted == null ? "—" : money(counted, data.currency)}</strong>
+          </span>
+        )
+      }
     >
       {limits.error && !data && <Notice tone="danger">{limits.error.message}</Notice>}
       {!data && !limits.error && <Skeleton lines={3} />}
@@ -171,9 +196,6 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
               the first price Volrix had today.
             </Notice>
           )}
-          <p>
-            P&amp;L counted now: <strong className="mono">{counted == null ? "—" : money(counted, data.currency)}</strong>
-          </p>
           <div className="connect-grid">
             {LIMITS.map((name) => (
               <TextField
@@ -188,18 +210,34 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
               />
             ))}
           </div>
-          <div className="field" role="group" aria-labelledby="limit-move-label">
-            <span className="field-label" id="limit-move-label">Move them for today only</span>
-            <p className="field-hint">
-              Type the P&amp;L itself: 5000 protects that profit, -3000 stops at that loss. The limits above return the
-              next day.
-            </p>
+          <div className="limit-count">
+            <span className="field-label">
+              Positions from earlier days
+              <InfoTip label="About positions from earlier days">
+                Today&apos;s move only counts from the previous day&apos;s close. From entry counts everything since you
+                entered, so an old loss or profit can reach the limit today.
+              </InfoTip>
+            </span>
+            <Segmented
+              label="Positions from earlier days"
+              value={values.count_from}
+              options={COUNTS}
+              onChange={(count_from) => setDraft({ ...values, count_from })}
+            />
+          </div>
+          <details
+            className="connect-how"
+            open={moving ?? MOVED.some((name) => data[name] !== null)}
+            onToggle={(event) => setMoving(event.currentTarget.open)}
+          >
+            <summary>Move for today only</summary>
             <div className="connect-grid">
               {MOVED.map((name) => (
                 <TextField
                   key={name}
                   id={`limit-${name}`}
                   label={`${LABELS[name]} (${symbol})`}
+                  tip={MOVED_TIPS[name]}
                   placeholder="Not moved"
                   value={values[name]}
                   onChange={(event) => setDraft({ ...values, [name]: event.target.value })}
@@ -208,31 +246,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
                 />
               ))}
             </div>
-          </div>
-          <div className="field">
-            <span className="field-label" id="limit-count-label">Positions held since an earlier day</span>
-            <div className="choice-grid route-grid" role="radiogroup" aria-labelledby="limit-count-label">
-              {COUNTS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={values.count_from === item.value}
-                  className="choice choice-stacked"
-                  onClick={() => setDraft({ ...values, count_from: item.value })}
-                >
-                  <span className="choice-title">{item.title}</span>
-                  <span className="choice-help">{item.help}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="field-hint">
-            Counts every strategy on this account, open and booked, before charges. Positions opened today count from
-            entry. When a limit is hit, positional trades are closed too. Orders you place by hand aren&apos;t counted or closed. The final P&amp;L can
-            pass the limit, because the exits fill at market. Each exit is sent once: if one fails, you get an alert and
-            have to close that position yourself.
-          </p>
+          </details>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <div className="button-row">
             <Button

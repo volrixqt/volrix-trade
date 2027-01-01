@@ -29,7 +29,7 @@ Amounts are in rupees. For Delta Exchange they follow **Settings → General →
 
 ### Move the stop or target during the day
 
-Under **Move them for today only**, type the P&L at which the account should close, with a minus sign for a loss:
+Open **Move for today only** and type the P&L at which the account should close, with a minus sign for a loss:
 
 | You want to | Type in | Value |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ A moved stop or target replaces the max loss or target for today only. The next 
 
 The P&L counts every strategy on the account, open and booked, before charges. Orders you place by hand aren't counted or closed.
 
-Positions opened today count from their entry. For positions held since an earlier day, you choose:
+Positions opened today count from their entry. For **Positions from earlier days**, you choose:
 
 | Setting | What counts | Example: down ₹8,000 by yesterday's close, down another ₹3,000 today |
 | --- | --- | --- |

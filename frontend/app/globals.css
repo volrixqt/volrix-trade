@@ -4329,6 +4329,24 @@ h1 .mode-badge {
   margin-bottom: 0.35rem;
 }
 
+.limit-pnl {
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.limit-pnl strong {
+  color: var(--ink);
+}
+
+.limit-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
 .connect .field {
   min-width: 0;
   max-width: none;
