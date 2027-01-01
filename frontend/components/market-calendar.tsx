@@ -100,6 +100,11 @@ function timings(day: MarketDay): string {
   return day.sessions.map((s) => `${s.start}–${s.end}`).join(", ");
 }
 
+function unnamed(specials: string[], shown: string): string {
+  const left = specials.filter((name) => !shown.includes(name));
+  return left.length > 0 ? `Volrix lists: ${left.join(", ")}` : "";
+}
+
 export function MarketCalendarPage() {
   const calendar = useApi<MarketCalendar>(`/calendar?days=${DAYS}`);
   const trading = useApi<TradingDays>("/calendar/trading-days");
@@ -299,6 +304,8 @@ function TradingRow({
   const specials = [...new Set(Object.values(day.segments).flatMap((d) => d?.specials ?? []))];
   const notes = [...new Set(Object.values(day.segments).flatMap((d) => (d?.source === "override" ? d.notes : [])))];
   const changed = day.changed || day.source === "override";
+  const note = day.reason ?? notes[0] ?? "";
+  const listed = unnamed(specials, [closed.length > 0 ? titles.join(", ") : "", note].join(", "));
   return (
     <li className={`trading-row${changed ? " trading-entry" : ""}`} aria-current={today ? "date" : undefined}>
       <div className="trading-date">
@@ -339,8 +346,8 @@ function TradingRow({
           )}
           {logins > 0 && <span className="cal-pre">Auto-login {logins}</span>}
         </div>
-        {(day.reason ?? notes[0]) && <span className="cal-note">{day.reason ?? notes[0]}</span>}
-        {specials.length > 0 && <span className="cal-note">Volrix lists: {specials.join(", ")}</span>}
+        {note && <span className="cal-note">{note}</span>}
+        {listed && <span className="cal-note">{listed}</span>}
       </div>
       <div className="trading-actions">
         <Button size="sm" variant="ghost" onClick={onChange}>
@@ -355,6 +362,7 @@ function ClosedRow({ days, today, onChange }: { days: ClosedDay[]; today: boolea
   const first = days[0];
   const last = days[days.length - 1];
   const range = days.length > 1;
+  const listed = unnamed(first.specials, first.reason);
   return (
     <li
       className={`trading-row trading-closed${first.changed ? " trading-entry" : ""}`}
@@ -374,7 +382,7 @@ function ClosedRow({ days, today, onChange }: { days: ClosedDay[]; today: boolea
         </span>
         {first.specials.length > 0 && (
           <span className="cal-note cal-special">
-            Volrix lists: {first.specials.join(", ")}. It trades only if you open it.
+            {listed && `${listed}. `}It trades only if you open it.
           </span>
         )}
       </div>
@@ -466,6 +474,7 @@ function NowStrip({ now, mcxClose }: { now: SegmentNow[]; mcxClose: string }) {
 
 function DayCell({ day }: { day: MarketDay }) {
   const title = day.titles.join(", ");
+  const listed = unnamed(day.specials, [title, ...day.notes].join(", "));
   return (
     <td className={`cal-cell ${day.open ? "cal-open" : "cal-closed"}`}>
       {day.open ? (
@@ -482,9 +491,9 @@ function DayCell({ day }: { day: MarketDay }) {
         {day.pre_open && <span className="cal-pre">Pre-open {day.pre_open.start}</span>}
       </span>
       {title && <span className="cal-title">{title}</span>}
-      {day.specials.length > 0 && <span className="cal-note cal-special">Volrix lists: {day.specials.join(", ")}</span>}
+      {listed && <span className="cal-note cal-special">{listed}</span>}
       {day.notes
-        .filter((note) => note !== "Weekend" && note !== day.titles[0])
+        .filter((note) => note !== "Weekend" && note !== title && note !== day.titles[0])
         .map((note) => (
           <span key={note} className="cal-note">
             {note}

@@ -57,6 +57,7 @@ CLIENT_HEADERS = {
 }
 
 TOKEN_ERRORS = {"AG8001", "AG8002", "AG8003", "AB1010", "AB1011"}
+RATE_MESSAGES = ("too many requests", "exceeding access rate")
 
 FINAL_STATES: dict[str, OrderState] = {
     "complete": "filled",
@@ -279,6 +280,7 @@ class AngelOne:
                 data = await _call(client, "POST", API + history.CANDLES, credentials, session, json=payload)
                 found = history.parse(data, item)
                 if found and oi and not daily:
+                    await pace(pacer)
                     data = await _call(
                         client, "POST", API + history.OPEN_INTEREST, credentials, session, json=payload
                     )
@@ -430,7 +432,7 @@ async def _answer(
     code = str(raw_code or "").upper()
     if not during_login and (code in TOKEN_ERRORS or response.status_code == 401):
         raise SessionExpired("Your Angel One session has expired. Log in again.", reply=answer.reply)
-    if response.status_code in (403, 429) and not code:
+    if _rate_limited(response.status_code, code, message):
         raise RateLimited(
             message
             or "Angel One refused the request, usually its rate limit. Wait a few seconds and try again.",
@@ -447,6 +449,15 @@ async def _answer(
         body=body,
         reply=answer.reply,
     )
+
+
+def _rate_limited(status: int, code: str, message: str | None) -> bool:
+    if status >= 500:
+        return False
+    if status == 429 or (status == 403 and not code):
+        return True
+    said = (message or "").lower()
+    return any(text in said for text in RATE_MESSAGES)
 
 
 def _code(body: dict[str, Any]) -> Any:
