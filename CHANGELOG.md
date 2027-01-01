@@ -8,6 +8,8 @@
   ones for open interest, and waits and retries when Angel One refuses one.
 - A special session on a weekday, like Muhurat trading on Diwali, no longer counts as a full trading day. The day stays
   closed until you open it with its hours in the market calendar.
+- Changing NSE cash for a day in the market calendar now changes BSE cash too. On a holiday or weekend you opened, SENSEX
+  and other BSE indices got no prices, because BSE cash stayed closed.
 
 ## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
 

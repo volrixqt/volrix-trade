@@ -37,6 +37,7 @@ VOLRIX_SEGMENTS: dict[str, tuple[str, frozenset[str]]] = {
     MCX_FO: ("MCX", frozenset({"COMMODITY_DERIVATIVES"})),
 }
 EXCHANGE_CASH = {"NSE": NSE_EQ, "BSE": BSE_EQ}
+FOLLOWS = {BSE_EQ: NSE_EQ}
 
 WEEKDAYS = frozenset(range(5))
 ALL_WEEK = frozenset({DELTA_FO})
@@ -522,7 +523,8 @@ class Calendar:
         return list(self._events.get((segment, day), ()))
 
     def override_on(self, segment: str, day: date) -> Override | None:
-        return self._overrides.get((segment, day))
+        own = self._overrides.get((segment, day))
+        return own or self._overrides.get((FOLLOWS.get(segment, segment), day))
 
     def regular(self, segment: str, day: date) -> Day:
         hours = self.hours[segment]
