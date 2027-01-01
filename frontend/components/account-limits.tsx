@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ApiError, api, toApiError, type AccountLimits, type CountFrom } from "@/lib/api";
+import { ApiError, api, toApiError, type AccountLimits, type CountFrom, type LimitHit } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
@@ -12,9 +12,24 @@ import { Button, Card, Notice, Skeleton } from "./ui";
 
 const POLL_MS = 5000;
 
-export const LIMIT_NAMES = { max_loss: "max loss", max_profit: "max target" } as const;
+const LIMITS = ["max_loss", "max_profit"] as const;
+const MOVED = ["today_stop", "today_target"] as const;
+const AMOUNTS = [...LIMITS, ...MOVED] as const;
 
-type Draft = { max_loss: string; max_profit: string; count_from: CountFrom };
+type Amount = (typeof AMOUNTS)[number];
+type Draft = Record<Amount, string> & { count_from: CountFrom };
+
+const LABELS: Record<Amount, string> = {
+  max_loss: "Max loss",
+  max_profit: "Max target",
+  today_stop: "Stop if P&L falls to",
+  today_target: "Close if P&L rises to",
+};
+
+function hitName(hit: LimitHit) {
+  if (hit.moved) return hit.kind === "max_loss" ? "moved stop" : "moved target";
+  return hit.kind === "max_loss" ? "max loss" : "max target";
+}
 
 const COUNTS: { value: CountFrom; title: string; help: string }[] = [
   {
@@ -31,7 +46,7 @@ const COUNTS: { value: CountFrom; title: string; help: string }[] = [
 
 const shown = (value: number | null) => (value === null ? "" : String(value));
 const parsed = (value: string) => {
-  const text = value.replace(/[,\s₹$]/g, "");
+  const text = value.replace(/[,\s₹$]/g, "").replace(/^[−–]/, "-");
   return text === "" ? null : Number(text);
 };
 
@@ -47,28 +62,44 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   const saved: Draft = {
     max_loss: shown(data?.max_loss ?? null),
     max_profit: shown(data?.max_profit ?? null),
+    today_stop: shown(data?.today_stop ?? null),
+    today_target: shown(data?.today_target ?? null),
     count_from: data?.count_from ?? "today",
   };
   const values = draft ?? saved;
   const changed =
-    parsed(values.max_loss) !== (data?.max_loss ?? null) ||
-    parsed(values.max_profit) !== (data?.max_profit ?? null) ||
+    AMOUNTS.some((name) => parsed(values[name]) !== (data?.[name] ?? null)) ||
     values.count_from !== saved.count_from;
   const counted = values.count_from === "entry" ? data?.pnl_entry : data?.pnl_today;
   const money = (value: number) => formatMoney(String(value), data?.currency ?? "INR");
   const symbol = data?.currency === "USD" ? "$" : "₹";
 
+  function movedHint(name: (typeof MOVED)[number]) {
+    const value = parsed(values[name]);
+    const stop = name === "today_stop";
+    if (value === null || !Number.isFinite(value)) return stop ? "Empty: the max loss applies." : "Empty: the max target applies.";
+    const amount = money(Math.abs(value));
+    if (stop) return value < 0 ? `Closes at a loss of ${amount}.` : `Closes if the profit falls back to ${amount}.`;
+    return value > 0 ? `Closes at a profit of ${amount}.` : `Closes if the loss recovers to ${amount}.`;
+  }
+
   async function run(kind: "save" | "resume") {
     setErrors({});
     setMessage(null);
-    const amounts = { max_loss: parsed(values.max_loss), max_profit: parsed(values.max_profit) };
+    const amounts = Object.fromEntries(AMOUNTS.map((name) => [name, parsed(values[name])])) as Record<Amount, number | null>;
     const body = { ...amounts, count_from: values.count_from };
     if (kind === "save") {
-      const wrong = Object.entries(amounts).filter(([, value]) => value !== null && !(value > 0));
-      if (wrong.length > 0) {
-        setErrors(
-          Object.fromEntries(wrong.map(([name]) => [name, "Enter an amount above 0, or leave it empty for no limit."])),
-        );
+      const wrong: Record<string, string> = {};
+      for (const name of LIMITS) {
+        const value = amounts[name];
+        if (value !== null && !(value > 0)) wrong[name] = "Enter an amount above 0, or leave it empty for no limit.";
+      }
+      for (const name of MOVED) {
+        const value = amounts[name];
+        if (value !== null && !Number.isFinite(value)) wrong[name] = "Enter a P&L, like -5000 or 5000, or leave it empty.";
+      }
+      if (Object.keys(wrong).length > 0) {
+        setErrors(wrong);
         return;
       }
     }
@@ -108,12 +139,12 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
           {data.hit && (
             <Notice
               tone="warning"
-              title={data.closing ? `Hit its ${LIMIT_NAMES[data.hit.kind]}: closing positions` : `Stopped for the day by its ${LIMIT_NAMES[data.hit.kind]}`}
+              title={data.closing ? `Hit its ${hitName(data.hit)}: closing positions` : `Stopped for the day by its ${hitName(data.hit)}`}
             >
-              {data.hit.count_from === "entry" ? "P&L from entry" : "Today's P&L"} was {money(data.hit.pnl)} against {money(data.hit.limit)}.{" "}
+              {data.hit.count_from === "entry" ? "P&L from entry" : "Today's P&L"} was {money(data.hit.pnl)} against a {hitName(data.hit)} of {money(data.hit.limit)}.{" "}
               {data.closing
                 ? "Exits are going out. A position whose market is closed is exited when it opens."
-                : "To trade here again today, raise or remove the limit, then resume."}
+                : "To trade here again today, change or remove the limit, then resume."}
             </Notice>
           )}
           {!data.watching && (
@@ -134,11 +165,11 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
             P&amp;L counted now: <strong className="mono">{counted == null ? "—" : money(counted)}</strong>
           </p>
           <div className="connect-grid">
-            {(["max_loss", "max_profit"] as const).map((name) => (
+            {LIMITS.map((name) => (
               <TextField
                 key={name}
                 id={`limit-${name}`}
-                label={`${name === "max_loss" ? "Max loss" : "Max target"} (${symbol})`}
+                label={`${LABELS[name]} (${symbol})`}
                 inputMode="decimal"
                 placeholder="No limit"
                 value={values[name]}
@@ -146,6 +177,27 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
                 error={errors[name]}
               />
             ))}
+          </div>
+          <div className="field" role="group" aria-labelledby="limit-move-label">
+            <span className="field-label" id="limit-move-label">Move them for today only</span>
+            <p className="field-hint">
+              Type the P&amp;L itself: 5000 protects that profit, -3000 stops at that loss. The limits above return the
+              next day.
+            </p>
+            <div className="connect-grid">
+              {MOVED.map((name) => (
+                <TextField
+                  key={name}
+                  id={`limit-${name}`}
+                  label={`${LABELS[name]} (${symbol})`}
+                  placeholder="Not moved"
+                  value={values[name]}
+                  onChange={(event) => setDraft({ ...values, [name]: event.target.value })}
+                  hint={movedHint(name)}
+                  error={errors[name]}
+                />
+              ))}
+            </div>
           </div>
           <div className="field">
             <span className="field-label" id="limit-count-label">Positions held since an earlier day</span>

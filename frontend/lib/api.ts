@@ -161,6 +161,7 @@ export type LimitHit = {
   at: string;
   pnl: number;
   limit: number;
+  moved: boolean;
   currency: string;
   count_from: CountFrom;
 };
@@ -173,6 +174,8 @@ export type AccountLimits = {
   max_loss: number | null;
   max_profit: number | null;
   count_from: CountFrom;
+  today_stop: number | null;
+  today_target: number | null;
   pnl: number | null;
   pnl_today: number | null;
   pnl_entry: number | null;
@@ -2523,7 +2526,8 @@ export type MonitorAccount = {
   mode: "live" | "paper";
   logged_in: boolean;
   disabled?: boolean;
-  limit_hit?: LimitHit["kind"] | null;
+  /** What stopped the account, such as "max loss" or "moved stop". */
+  limit_hit?: string | null;
   money: MoneyByCurrency;
   open_legs: number;
   running_strategies: number;

@@ -7,7 +7,8 @@
 - Set a max loss and a max target for the day on each account. When the account's strategy P&L reaches one, Volrix
   cancels its open entries, exits every strategy position there at market and lets no strategy enter there until the
   next day. Strategies keep running on their other accounts. You choose whether a position held since an earlier day
-  counts only today's move or its whole P&L since entry. Find it on the account's page under Connections.
+  counts only today's move or its whole P&L since entry. You can also move the stop or target for today only, for
+  example to protect a profit. Find it on the account's page under Connections.
 
 ## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
 

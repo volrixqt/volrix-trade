@@ -14,6 +14,7 @@ TODAY = "today"
 ENTRY = "entry"
 COUNT_FROM = (TODAY, ENTRY)
 LIMIT_NAMES = {MAX_LOSS: "max loss", MAX_PROFIT: "max target"}
+MOVED_NAMES = {MAX_LOSS: "moved stop", MAX_PROFIT: "moved target"}
 
 
 def limit_uid(account_id: int) -> str:
@@ -23,6 +24,15 @@ def limit_uid(account_id: int) -> str:
 def _positive(value: Any) -> float | None:
     number = as_float(value)
     return number if number is not None and 0 < number < float("inf") else None
+
+
+def _level(value: Any) -> float | None:
+    number = as_float(value)
+    return number if number is not None and abs(number) < float("inf") else None
+
+
+def limit_name(kind: str, moved: Any) -> str:
+    return (MOVED_NAMES if moved else LIMIT_NAMES)[kind]
 
 
 def _halt(value: Any) -> dict[str, Any] | None:
@@ -39,6 +49,11 @@ class AccountLimit:
     currency: str = "INR"
     usd_inr: float = 80.0
     count_from: str = TODAY
+    # P&L levels that replace the limits for one day only, so a stop moved into profit can't close the account the
+    # next morning, when the day's P&L starts again from zero.
+    moved_day: str | None = None
+    moved_stop: float | None = None
+    moved_target: float | None = None
     halt: dict[str, Any] | None = None
     offset_day: str | None = None
     offsets: dict[str, float] = field(default_factory=dict)
@@ -46,23 +61,48 @@ class AccountLimit:
     breach_since_ms: int = 0
     exit_retries: dict[str, tuple[int, int]] = field(default_factory=dict)
 
-    @property
-    def active(self) -> bool:
-        return self.max_loss is not None or self.max_profit is not None
+    def _settings(self) -> tuple[Any, ...]:
+        return (
+            self.max_loss,
+            self.max_profit,
+            self.currency,
+            self.usd_inr,
+            self.count_from,
+            self.moved_day,
+            self.moved_stop,
+            self.moved_target,
+        )
+
+    def level(self, kind: str, day: str) -> tuple[float | None, bool]:
+        """The P&L at which this side closes the account that day, and whether it was moved for the day."""
+        moved = self.moved_stop if kind == MAX_LOSS else self.moved_target
+        if moved is not None and self.moved_day == day:
+            return moved, True
+        if kind == MAX_LOSS:
+            return (None if self.max_loss is None else -self.max_loss), False
+        return self.max_profit, False
+
+    def active(self, day: str) -> bool:
+        return any(self.level(kind, day)[0] is not None for kind in LIMIT_NAMES)
 
     def configure(self, data: dict[str, Any]) -> bool:
-        before = (self.max_loss, self.max_profit, self.currency, self.usd_inr, self.count_from)
+        before = self._settings()
         self.max_loss = _positive(data.get("max_loss"))
         self.max_profit = _positive(data.get("max_profit"))
         self.currency = "USD" if data.get("currency") == "USD" else "INR"
         self.usd_inr = _positive(data.get("usd_inr")) or self.usd_inr
         self.count_from = ENTRY if data.get("count_from") == ENTRY else TODAY
-        return before != (self.max_loss, self.max_profit, self.currency, self.usd_inr, self.count_from)
+        self.moved_stop = _level(data.get("moved_stop"))
+        self.moved_target = _level(data.get("moved_target"))
+        moved = self.moved_stop is not None or self.moved_target is not None
+        self.moved_day = str(data["moved_day"]) if moved and data.get("moved_day") else None
+        return before != self._settings()
 
-    def breached(self, pnl: float) -> str | None:
-        if self.max_loss is not None and pnl <= -self.max_loss:
+    def breached(self, pnl: float, day: str) -> str | None:
+        stop, target = self.level(MAX_LOSS, day)[0], self.level(MAX_PROFIT, day)[0]
+        if stop is not None and pnl <= stop:
             return MAX_LOSS
-        if self.max_profit is not None and pnl >= self.max_profit:
+        if target is not None and pnl >= target:
             return MAX_PROFIT
         return None
 
@@ -80,6 +120,9 @@ class AccountLimit:
             "currency": self.currency,
             "usd_inr": self.usd_inr,
             "count_from": self.count_from,
+            "moved_day": self.moved_day,
+            "moved_stop": self.moved_stop,
+            "moved_target": self.moved_target,
             "halt": copy.deepcopy(self.halt),
             "offset_day": self.offset_day,
             "offsets": dict(self.offsets),

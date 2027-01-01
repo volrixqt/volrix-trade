@@ -29,6 +29,7 @@ class LimitHitOut(BaseModel):
     at: datetime
     pnl: float
     limit: float
+    moved: bool = False
     currency: str
     count_from: Literal["today", "entry"] = "today"
 
@@ -39,6 +40,8 @@ class LimitsOut(BaseModel):
     max_loss: float | None
     max_profit: float | None
     count_from: Literal["today", "entry"]
+    today_stop: float | None
+    today_target: float | None
     pnl: float | None
     pnl_today: float | None
     pnl_entry: float | None
@@ -55,6 +58,16 @@ class LimitsUpdate(BaseModel):
     max_profit: float | None
     count_from: Literal["today", "entry"] | None = Field(
         None, description="How positions held since an earlier day count; leave out to keep the saved choice"
+    )
+    today_stop: float | None = Field(
+        None,
+        description="For today only: the P&L at which to stop, in place of the max loss. Negative for a loss, positive "
+        "to protect a profit. null removes it; leave out to keep it",
+    )
+    today_target: float | None = Field(
+        None,
+        description="For today only: the P&L at which to close, in place of the max target. null removes it; leave out "
+        "to keep it",
     )
 
 

@@ -53,8 +53,13 @@ Positions opened today count from entry either way. When a limit is hit, positio
 account are closed too, whichever is chosen. `estimated` names contracts whose previous close wasn't
 found; they count from the first price Volrix had for them today.
 
-The account trades again the next day by itself. To trade again the same day, raise the limit, then
-call `resume_account_after_limit`.
+`today_stop` and `today_target` move the limits for today only. They are P&L levels, not amounts: a
+`today_stop` of 5000 protects a profit of 5000, -3000 stops at a loss of 3000, 0 is break-even. Send
+null to remove one; leave it out to keep it. The next day `max_loss` and `max_profit` apply again.
+They don't trail: they stay where they are set.
+
+The account trades again the next day by itself. To trade again the same day, move, raise or remove
+the limit, then call `resume_account_after_limit`.
 `get_account_limits` shows the P&L counted and whether the account is stopped.
 
 ## Before going live

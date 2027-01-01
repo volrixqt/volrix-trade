@@ -280,7 +280,7 @@ async def build(request: Request, db) -> dict[str, Any]:
                 "mode": "paper" if pnl.is_paper(broker) else "live",
                 "logged_in": bool(account and session_active(account)),
                 "disabled": bool(account and account_disabled(account)),
-                "limit_hit": hit["kind"] if account and (hit := limit_hit(account)) else None,
+                "limit_hit": hit_name(hit) if account and (hit := limit_hit(account)) else None,
                 "money": {},
                 "open_legs": 0,
                 "strategies": {},

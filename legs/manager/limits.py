@@ -10,11 +10,22 @@ from ..config.manager import LIMIT_CONFIRM_MS, LIMIT_EXIT_RETRIES, LIMIT_EXIT_RE
 from ..models.account import LegAccount
 from ..models.errors import LegError
 from ..models.leg import Leg
-from ..models.limit import CLOSES_UID, COUNT_FROM, ENTRY, LIMIT_NAMES, AccountLimit
+from ..models.limit import CLOSES_UID, COUNT_FROM, ENTRY, MAX_LOSS, MAX_PROFIT, AccountLimit, limit_name
 from ..models.states import CURRENCY_SIGNS, EXIT_SIDE, OPEN_STATES, WT
 from ..models.values import iso_ms, ms_of, plural, whole
 
 log = logging.getLogger("volrix.legs")
+
+LIMIT_FIELDS = (
+    "max_loss",
+    "max_profit",
+    "currency",
+    "usd_inr",
+    "count_from",
+    "moved_day",
+    "moved_stop",
+    "moved_target",
+)
 
 
 class LimitsMixin:
@@ -71,9 +82,16 @@ class LimitsMixin:
         limit = self.limits.get(account_id)
         return limit if limit is not None and limit.halt is not None else None
 
+    def _halt_name(self, limit: AccountLimit) -> str:
+        return limit_name(limit.halt["kind"], limit.halt.get("moved"))
+
+    def _limit_text(self, limit: AccountLimit, kind: str, day: str) -> str:
+        level, moved = limit.level(kind, day)
+        return f"{limit_name(kind, moved)} of {self._limit_money(limit, level if moved else abs(level))}"
+
     def _halted_text(self, limit: AccountLimit) -> str:
         return (
-            f"Account {limit.account_id} hit its {LIMIT_NAMES[limit.halt['kind']]} for the day, so it takes no "
+            f"Account {limit.account_id} hit its {self._halt_name(limit)} for the day, so it takes no "
             "new entries"
         )
 
@@ -181,10 +199,11 @@ class LimitsMixin:
                 log.exception("Checking the limits of account %s failed", limit.account_id)
 
     def _watch_limit(self, limit: AccountLimit, now: int) -> None:
-        if not limit.active:
+        day = self._today(now)
+        if not limit.active(day):
             return
         pnl = self._limit_pnl(limit, now)
-        kind = None if pnl is None else limit.breached(pnl)
+        kind = None if pnl is None else limit.breached(pnl, day)
         if kind is None:
             limit.breach = None
             return
@@ -205,25 +224,26 @@ class LimitsMixin:
         self._halt_account(limit, kind, pnl, now)
 
     def _halt_account(self, limit: AccountLimit, kind: str, pnl: float, now: int) -> None:
-        value = limit.max_loss if kind == "max_loss" else limit.max_profit
+        day = self._today(now)
+        level, moved = limit.level(kind, day)
         limit.breach = None
         limit.exit_retries = {}
         limit.halt = {
             "ref": f"{limit.account_id}.{now}",
             "kind": kind,
-            "day": self._today(now),
+            "day": day,
             "at": iso_ms(now),
             "pnl": round(pnl, 2),
-            "limit": value,
+            "limit": level if moved else abs(level),
+            "moved": moved,
             "currency": limit.currency,
             "count_from": limit.count_from,
         }
         log.warning(
-            "Account %s hit its %s: P&L %s against %s; stopping it",
+            "Account %s: P&L %s reached its %s; stopping it",
             limit.account_id,
-            LIMIT_NAMES[kind],
             self._limit_money(limit, pnl),
-            self._limit_money(limit, value),
+            self._limit_text(limit, kind, day),
         )
         self._save_limit(limit)
         self._limit_event(limit, "hit", limit.halt)
@@ -255,7 +275,7 @@ class LimitsMixin:
 
     def _enforce_leg(self, leg: Leg, limit: AccountLimit, now: int, cache: dict[str, bool]) -> None:
         account_id = limit.account_id
-        reason = f"stopped by its {LIMIT_NAMES[limit.halt['kind']]}"
+        reason = f"stopped by its {self._halt_name(limit)}"
         if leg.state == WT:
             self._account_off(leg, account_id, False, reason)
             return
@@ -363,6 +383,9 @@ class LimitsMixin:
             "max_profit": limit.max_profit,
             "currency": limit.currency,
             "count_from": limit.count_from,
+            "moved_day": limit.moved_day,
+            "moved_stop": limit.moved_stop,
+            "moved_target": limit.moved_target,
             "pnl": None if pnl is None else round(pnl, 2),
             "counted": {name: None if value is None else round(value, 2) for name, value in counted.items()},
             "estimated": self._estimated(now, limit.account_id),
@@ -404,15 +427,21 @@ class LimitsMixin:
         now = self.clock()
         limit = self.limits.get(account_id) or AccountLimit(account_id)
         wanted = AccountLimit.from_snapshot({**limit.snapshot(), **self._limit_fields(request)})
-        if limit.halt is None and wanted.active:
+        day = self._today(now)
+        stop, target = wanted.level(MAX_LOSS, day)[0], wanted.level(MAX_PROFIT, day)[0]
+        if stop is not None and target is not None and stop >= target:
+            raise LegError(
+                f"The stop, {self._limit_money(wanted, stop)}, has to be below the target, "
+                f"{self._limit_money(wanted, target)}. Nothing was changed."
+            )
+        if limit.halt is None and wanted.active(day):
             pnl = self._limit_pnl(wanted, now)
-            kind = None if pnl is None else wanted.breached(pnl)
+            kind = None if pnl is None else wanted.breached(pnl, day)
             if kind is not None:
-                value = wanted.max_loss if kind == "max_loss" else wanted.max_profit
                 raise LegError(
-                    f"The P&L counted is {self._limit_money(wanted, pnl)}, already past a {LIMIT_NAMES[kind]} of "
-                    f"{self._limit_money(wanted, value)}. Saving it would close this account at once, so "
-                    "nothing was changed. Use the kill switch to close it now, or choose a larger amount."
+                    f"The P&L counted is {self._limit_money(wanted, pnl)}, already past a "
+                    f"{self._limit_text(wanted, kind, day)}. Saving it would close this account at once, so "
+                    "nothing was changed. Use the kill switch to close it now, or choose another amount."
                 )
         self.limits[account_id] = limit
         limit.configure(self._limit_fields(request))
@@ -422,7 +451,7 @@ class LimitsMixin:
 
     @staticmethod
     def _limit_fields(request: dict[str, Any]) -> dict[str, Any]:
-        return {name: request.get(name) for name in ("max_loss", "max_profit", "currency", "usd_inr", "count_from")}
+        return {name: request.get(name) for name in LIMIT_FIELDS}
 
     def _op_limits_resume(self, request: dict[str, Any]) -> dict[str, Any]:
         account_id = whole(request.get("account_id"), "account_id")
@@ -433,12 +462,14 @@ class LimitsMixin:
         if self._limit_busy(limit)[1]:
             raise LegError("This account is still being closed. Resume it once its orders are done.")
         pnl = self._limit_pnl(limit, now)
-        if pnl is None and limit.active:
+        day = self._today(now)
+        if pnl is None and limit.active(day):
             raise LegError("The P&L isn't known yet, because a price is missing. Try again in a moment.")
-        kind = None if pnl is None else limit.breached(pnl)
+        kind = None if pnl is None else limit.breached(pnl, day)
         if kind is not None:
+            name = limit_name(kind, limit.level(kind, day)[1])
             raise LegError(
-                f"The P&L counted is {self._limit_money(limit, pnl)}, still past the {LIMIT_NAMES[kind]}. Raise or "
+                f"The P&L counted is {self._limit_money(limit, pnl)}, still past the {name}. Move, raise or "
                 "remove the limit first, then resume."
             )
         self._clear_halt(limit)

@@ -6,7 +6,7 @@ import math
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from typing import Any
 
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from brokers.delta.rupees import usd_inr
 from core.messaging.messaging import LEGS_RPC
+from core.scheduling.market_calendar import IST
 
 from ...database import accounts as queries
 from ...database.session import Db, SessionLocal, utcnow
@@ -31,6 +32,9 @@ LIMITS_SETTING = "limits"
 HIT_SETTING = "limit_hit"
 FIELDS = ("max_loss", "max_profit")
 NAMES = {"max_loss": "max loss", "max_profit": "max target"}
+MOVED = "moved"
+MOVED_NAMES = {"max_loss": "moved stop", "max_profit": "moved target"}
+MOVED_FIELDS = ("today_stop", "today_target")
 TODAY = "today"
 ENTRY = "entry"
 COUNT_FROM = "count_from"
@@ -59,6 +63,27 @@ def count_from(account: BrokerAccount) -> str:
     return ENTRY if isinstance(saved, dict) and saved.get(COUNT_FROM) == ENTRY else TODAY
 
 
+def _ist_day() -> str:
+    return datetime.now(IST).date().isoformat()
+
+
+def moved_today(account: BrokerAccount) -> dict[str, float]:
+    """The P&L levels that replace the limits for today. Yesterday's no longer count."""
+    saved = (account.settings or {}).get(LIMITS_SETTING)
+    moved = saved.get(MOVED) if isinstance(saved, dict) else None
+    if not isinstance(moved, dict) or moved.get("day") != _ist_day():
+        return {}
+    return {name: float(moved[name]) for name in MOVED_FIELDS if moved.get(name) is not None}
+
+
+def _moved_row(moved: dict[str, float]) -> dict[str, Any]:
+    return {
+        "moved_day": _ist_day() if moved else None,
+        "moved_stop": moved.get("today_stop"),
+        "moved_target": moved.get("today_target"),
+    }
+
+
 def limit_hit(account: BrokerAccount) -> dict[str, Any] | None:
     found = (account.settings or {}).get(HIT_SETTING)
     return found if isinstance(found, dict) and found.get("kind") in NAMES else None
@@ -70,7 +95,7 @@ def hit_out(account: BrokerAccount) -> LimitHitOut | None:
 
 
 def hit_name(hit: dict[str, Any]) -> str:
-    return NAMES[hit["kind"]]
+    return (MOVED_NAMES if hit.get("moved") else NAMES)[hit["kind"]]
 
 
 def hit_text(hit: dict[str, Any]) -> str:
@@ -99,6 +124,7 @@ def _row(account: BrokerAccount) -> dict[str, Any]:
         "account_id": account.id,
         **{name: limits.get(name) for name in FIELDS},
         COUNT_FROM: count_from(account),
+        **_moved_row(moved_today(account)),
         "currency": limits_currency(account),
         "usd_inr": float(usd_inr()),
         "halt": limit_hit(account),
@@ -107,7 +133,11 @@ def _row(account: BrokerAccount) -> dict[str, Any]:
 
 async def limit_rows(db: AsyncSession) -> list[dict[str, Any]]:
     rows = await queries.accounts_by_creation(db)
-    return [_row(account) for account in rows if account_limits(account) or limit_hit(account)]
+    return [
+        _row(account)
+        for account in rows
+        if account_limits(account) or moved_today(account) or limit_hit(account)
+    ]
 
 
 async def _ask_legs(app: FastAPI, op: str, **fields: Any) -> dict[str, Any] | None:
@@ -136,7 +166,7 @@ async def _send_closes(app: FastAPI, reply: dict[str, Any] | None) -> bool:
 
 
 async def _status(app: FastAPI, row: dict[str, Any]) -> dict[str, Any] | None:
-    fields = {name: row[name] for name in ("account_id", "currency", "usd_inr", COUNT_FROM)}
+    fields = {name: value for name, value in row.items() if name != "halt"}
     reply = await _ask_legs(app, "limits_status", **fields)
     if reply is not None and await _send_closes(app, reply):
         reply = await _ask_legs(app, "limits_status", **fields) or reply
@@ -154,6 +184,7 @@ async def _legs(app: FastAPI, op: str, **fields: Any) -> dict[str, Any]:
 
 def _out(account: BrokerAccount, live: dict[str, Any] | None) -> LimitsOut:
     limits = account_limits(account)
+    moved = moved_today(account)
     hit = live.get("halt") if live is not None else limit_hit(account)
     counted = (live or {}).get("counted") or {}
     return LimitsOut(
@@ -162,6 +193,8 @@ def _out(account: BrokerAccount, live: dict[str, Any] | None) -> LimitsOut:
         max_loss=limits.get("max_loss"),
         max_profit=limits.get("max_profit"),
         count_from=count_from(account),
+        today_stop=moved.get("today_stop"),
+        today_target=moved.get("today_target"),
         pnl=live.get("pnl") if live is not None else None,
         pnl_today=counted.get(TODAY),
         pnl_entry=counted.get(ENTRY),
@@ -190,9 +223,18 @@ def _clean(body: LimitsUpdate) -> dict[str, float]:
             errors[name] = "Enter an amount above 0, or leave it empty for no limit."
         else:
             found[name] = round(value, 2)
+    for name in MOVED_FIELDS:
+        value = getattr(body, name)
+        if value is not None and not (math.isfinite(value) and abs(value) <= MOST):
+            errors[name] = "Enter a P&L, like -5000 or 5000, or leave it empty."
     if errors:
         raise FieldErrors(errors)
     return found
+
+
+def _moved(body: LimitsUpdate, kept: dict[str, float]) -> dict[str, float]:
+    asked = {name: getattr(body, name) if name in body.model_fields_set else kept.get(name) for name in MOVED_FIELDS}
+    return {name: round(value, 2) for name, value in asked.items() if value is not None}
 
 
 async def update_limits(account_id: int, body: LimitsUpdate, request: Request, db: Db) -> LimitsOut:
@@ -201,6 +243,7 @@ async def update_limits(account_id: int, body: LimitsUpdate, request: Request, d
         account = await get_account(db, account_id)
         row = _row(account)
         counted = body.count_from or row[COUNT_FROM]
+        moved = _moved(body, moved_today(account))
         await db.commit()
         await _status(request.app, row)
         live = await _legs(
@@ -211,9 +254,15 @@ async def update_limits(account_id: int, body: LimitsUpdate, request: Request, d
             currency=row["currency"],
             usd_inr=row["usd_inr"],
             count_from=counted,
+            **_moved_row(moved),
         )
         account = await get_account(db, account_id)
-        _set(account, LIMITS_SETTING, {**wanted, **({COUNT_FROM: ENTRY} if counted == ENTRY else {})})
+        saved: dict[str, Any] = dict(wanted)
+        if counted == ENTRY:
+            saved[COUNT_FROM] = ENTRY
+        if moved:
+            saved[MOVED] = {"day": _ist_day(), **moved}
+        _set(account, LIMITS_SETTING, saved)
         account.updated_at = utcnow()
         await db.commit()
     return _out(account, live)

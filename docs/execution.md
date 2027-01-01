@@ -23,6 +23,22 @@ Open **Connections**, choose the account and find **Max loss and target for the 
 
 <img src="images/account-limits.webp" width="800" alt="The max loss and target card on an account's page, with both amounts and the choice between today's move only and from entry">
 
+### Move the stop or target during the day
+
+Under **Move them for today only**, type the P&L at which the account should close, with a minus sign for a loss:
+
+| You want to | Type in | Value |
+| --- | --- | --- |
+| Protect a profit of ₹5,000 | **Stop if P&L falls to** | `5000` |
+| Stop at a smaller loss, ₹3,000 | **Stop if P&L falls to** | `-3000` |
+| Get out at break-even | **Stop if P&L falls to** | `0` |
+| Take profit at ₹25,000 | **Close if P&L rises to** | `25000` |
+| Get out of a bad day once the loss is back to ₹2,000 | **Close if P&L rises to** | `-2000` |
+
+<img src="images/account-limits-moved.webp" width="800" alt="The fields that move the limits for today, with the stop moved to a profit of ₹2,000">
+
+A moved stop or target replaces the max loss or target for today only. The next day the normal limits apply again, because the day's P&L starts from zero. To undo it sooner, clear the box and save. It stays where you put it and doesn't follow the P&L by itself. The stop has to be below the target.
+
 ### What counts
 
 The P&L counts every strategy on the account, open and booked, before charges. Orders you place by hand aren't counted or closed.
@@ -57,7 +73,7 @@ Exits fill at market, so the final P&L can be worse or better than the limit.
 The account opens again by itself the next day. To trade on it again the same day:
 
 1. Open the account under **Connections**.
-2. Raise the limit that was hit, or clear it, and click **Save limits**.
+2. Raise the limit that was hit, or clear it, and click **Save limits**. To change it for today only, move it instead.
 3. Click **Resume today**.
 
 <img src="images/account-limits-hit.webp" width="800" alt="The same card after the max loss was hit, with the reason and the Resume today button">
