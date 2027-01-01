@@ -183,6 +183,8 @@ async def series(db, strategy_ids: list[int] | None, day: date, account_id: int 
                 "total": row.total,
                 "held": row.held,
                 "open_legs": row.open_legs,
+                "day_booked": row.day_booked,
+                "day_open": row.day_open,
             }
         )
     out = []

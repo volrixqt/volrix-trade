@@ -1162,7 +1162,8 @@ ROUTES: list[Route] = [
     R(
         "get_strategies_pnl",
         "Strategies' P&L",
-        "Every strategy's P&L for a day, optionally on one account.",
+        "Every strategy's P&L for a day from entry, minute by minute, optionally on one account. In "
+        "each point day_booked and day_open are the part made that day, null when it wasn't recorded.",
         "GET",
         "/api/strategies/pnl",
         **RO,
@@ -1170,7 +1171,8 @@ ROUTES: list[Route] = [
     R(
         "get_strategy_pnl",
         "Strategy P&L",
-        "One strategy's P&L for a day, optionally on one account.",
+        "One strategy's P&L for a day from entry, minute by minute, optionally on one account. In "
+        "each point day_booked and day_open are the part made that day, null when it wasn't recorded.",
         "GET",
         "/api/strategies/{strategy_id}/pnl",
         **RO,

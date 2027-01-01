@@ -418,17 +418,23 @@ def _figure(points: list[series.Minute]) -> dict[str, Any]:
     }
 
 
-def board(rows: list[series.Row], digits: int) -> dict[str, Any]:
+def board(
+    rows: list[series.Row], digits: int, carry: series.Carry | None = None, daily: bool = False
+) -> dict[str, Any]:
+    def figure(found: list[series.Row], part: int, key: int) -> dict[str, Any]:
+        own = {name: held for name, held in (carry or {}).items() if name[part] == key}
+        return _figure(series.minutes(found, digits, own, daily))
+
     by_strategy: dict[int, list[series.Row]] = defaultdict(list)
     by_account: dict[int, list[series.Row]] = defaultdict(list)
     for row in rows:
         by_strategy[row.key[0]].append(row)
         by_account[row.key[1]].append(row)
-    total = series.minutes(rows, digits)
+    total = series.minutes(rows, digits, carry, daily)
     return {
         "total": _figure(total) if total else None,
-        "strategies": {key: _figure(series.minutes(found, digits)) for key, found in by_strategy.items()},
-        "accounts": {key: _figure(series.minutes(found, digits)) for key, found in by_account.items()},
+        "strategies": {key: figure(found, 0, key) for key, found in by_strategy.items()},
+        "accounts": {key: figure(found, 1, key) for key, found in by_account.items()},
         "links": {key: sorted({row.key[1] for row in found}) for key, found in by_strategy.items()},
     }
 
@@ -438,6 +444,7 @@ async def read_today(
     mode: Mode = "live",
     currency: str = "INR",
     day: Annotated[date | None, Query(alias="date")] = None,
+    count_from: CountFrom = "entry",
 ) -> dict[str, Any]:
     currency = currency.upper()
     if currency not in pnl.DIGITS:
@@ -448,13 +455,16 @@ async def read_today(
     if day is None:
         recent = await _recent_days(db, where, today, 1)
         day = recent[0] if recent else today
+    daily = count_from == "today"
     rows = await _rows(db, where, day, day, rate)
+    carry = await _carry(db, where, day, rate) if daily else None
     accounts, strategies = await _names(db)
     await db.commit()
-    found = board(rows, pnl.DIGITS[currency])
+    found = board(rows, pnl.DIGITS[currency], carry, daily)
     return {
         "mode": mode,
         "currency": currency,
+        "count_from": count_from,
         "day": day.isoformat(),
         "today": today.isoformat(),
         "total": found["total"],

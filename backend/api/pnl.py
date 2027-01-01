@@ -44,8 +44,9 @@ async def read_today(
     mode: Mode = "live",
     currency: str = "INR",
     day: Annotated[date | None, Query(alias="date")] = None,
+    count_from: CountFrom = "entry",
 ) -> dict[str, Any]:
-    return await pnl.read_today(db, mode, currency, day)
+    return await pnl.read_today(db, mode, currency, day, count_from)
 
 
 @router.get("/price")

@@ -211,6 +211,12 @@ CURRENCY = {
     "enum": ["INR", "USD"],
     "description": "With Settings → Funds on INR (the default), INR includes Delta converted at usd_inr and USD is Delta alone.",
 }
+COUNT_FROM = {
+    "type": "string",
+    "enum": ["today", "entry"],
+    "description": "How positions held since an earlier day count: today (default; each day from the previous close, "
+    "like P&L today on the dashboard) or entry (everything since entry, earlier days too).",
+}
 DAY_ACTION = {"type": "string", "enum": ["run", "skip", "clear"]}
 NOTE = {"type": "string", "maxLength": 200}
 CHARGES = ["stt", "stamp", "exchange", "sebi", "gst", "tradingFee", "brokerageFee", "brokerageGst"]
@@ -791,15 +797,23 @@ TOOLS = [
         "open, high and low.",
         "GET",
         lambda a: "/api/pnl/today",
-        {"mode": MODE, "currency": CURRENCY, "date": DATE},
-        query=lambda a: _clean({"mode": a.get("mode"), "currency": a.get("currency"), "date": a.get("date")}),
+        {"mode": MODE, "currency": CURRENCY, "date": DATE, "count_from": COUNT_FROM},
+        query=lambda a: _clean(
+            {
+                "mode": a.get("mode"),
+                "currency": a.get("currency"),
+                "date": a.get("date"),
+                "count_from": a.get("count_from") or "today",
+            }
+        ),
         read_only=True,
     ),
     Tool(
         "get_pnl_series",
         "MTM series",
         "The MTM (total P&L) over time as OHLC bars with booked and open P&L, for everything, one account, "
-        "one strategy or one strategy on one account. Default: today, 15-minute bars. run_id limits it to one run.",
+        "one strategy or one strategy on one account. Default: today, 15-minute bars. run_id limits it to one run, "
+        "which always counts from its start.",
         "GET",
         lambda a: "/api/pnl/series",
         {
@@ -817,6 +831,7 @@ TOOLS = [
                 "description": "The last N days with any recorded P&L, always ending on to (without from); 1 is to's day.",
             },
             "run_id": {"type": "string"},
+            "count_from": COUNT_FROM,
         },
         query=lambda a: _clean(
             {
@@ -830,6 +845,7 @@ TOOLS = [
                 "to": a.get("to"),
                 "days": a.get("days"),
                 "run_id": a.get("run_id"),
+                "count_from": a.get("count_from") or "today",
             }
         ),
         read_only=True,
