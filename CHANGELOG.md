@@ -7,7 +7,7 @@
 - Fewer history downloads fail on Angel One with "Too many requests". Volrix spreads its requests more evenly, counts the
   ones for open interest, and waits and retries when Angel One refuses one.
 - A special session on a weekday, like Muhurat trading on Diwali, no longer counts as a full trading day. The day stays
-  closed until you open it with its hours in the market calendar.
+  closed until you open it with its hours in the market calendar. An update tells you about it a week ahead.
 - Changing NSE cash for a day in the market calendar now changes BSE cash too. On a holiday or weekend you opened, SENSEX
   and other BSE indices got no prices, because BSE cash stayed closed.
 

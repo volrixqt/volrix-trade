@@ -562,13 +562,13 @@ class Calendar:
         events = self.events_on(segment, day)
         holidays = [e for e in events if not e.is_special]
         specials = [e for e in events if e.is_special]
-        resolved = self.regular(segment, day)
-        closing = holidays or (specials if resolved.open else [])
-        if closing:
-            resolved = self._holidays(segment, day, closing)
+        resolved = self._holidays(segment, day, holidays) if holidays else self.regular(segment, day)
         if not specials:
             return resolved
-        return replace(resolved, specials=_unique(e.title for e in specials))
+        names = _unique(e.title for e in specials)
+        if resolved.open and not holidays:
+            return Day(segment, day, False, source=VOLRIX, titles=names, specials=names)
+        return replace(resolved, specials=names)
 
     def day(self, segment: str, day: date) -> Day:
         if segment not in self.hours:

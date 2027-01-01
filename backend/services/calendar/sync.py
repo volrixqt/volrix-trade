@@ -19,6 +19,7 @@ from ...models import CalendarEvent
 from ..updates import post_update
 from .expiries import EXPIRY_MARKETS, expiry_window, store_expiries
 from .expiries import index as expiry_index
+from .special_days import post_special_days
 
 log = logging.getLogger("volrix.calendar")
 
@@ -324,6 +325,7 @@ class CalendarSync:
         async with SessionLocal() as db:
             await save_setting(db, SYNC_KEY, status)
             await _post_failed(db, status, exc)
+            await post_special_days(db, ist_today(now))
             await db.commit()
         log.warning("Market calendar sync failed (%s): %s", reason, exc)
         return status
@@ -390,6 +392,7 @@ class CalendarSync:
             else:
                 status.update(last_error=str(holiday_error), last_error_at=now.isoformat())
                 await _post_failed(db, status, holiday_error)
+            await post_special_days(db, today)
             await save_setting(db, SYNC_KEY, status)
             await db.commit()
         expiry_index.invalidate()
