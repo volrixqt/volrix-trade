@@ -71,7 +71,7 @@ from .nats import consumers
 from .nats import orders as orders_module
 from .nats.connection import Messaging
 from .services.access.crypto import Vault
-from .services.accounts import accounts_paper, accounts_sessions, renewal
+from .services.accounts import account_limits, accounts_paper, accounts_sessions, renewal
 from .services.accounts import static_ips as static_ips_module
 from .services.calendar.sync import CalendarSync, VolrixCalendar
 from .services.domain import address as domain_address
@@ -152,6 +152,7 @@ async def lifespan(app: FastAPI):
     consumer = asyncio.create_task(consumers.run(app), name="jobs")
     order_events = asyncio.create_task(orders_module.run(app), name="order-events")
     strategy_events = asyncio.create_task(strategy_store.run(app), name="strategy-events")
+    limits_sync = asyncio.create_task(account_limits.run(app), name="account-limits")
     paper_broker = asyncio.create_task(paper.run(app), name="paper-broker")
     delta_products_task = asyncio.create_task(
         follow_delta(
@@ -181,6 +182,7 @@ async def lifespan(app: FastAPI):
         consumer,
         order_events,
         strategy_events,
+        limits_sync,
         paper_broker,
         delta_products_task,
         pnl_recorder,

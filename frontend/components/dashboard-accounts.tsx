@@ -19,6 +19,7 @@ import { useApi } from "@/lib/use-api";
 
 import { AccountBookDialog, type BookAccount, type BookKind } from "./account-book";
 import { AccountDetail } from "./account-detail";
+import { LIMIT_NAMES } from "./account-limits";
 import { AccountFinder } from "./account-finder";
 import { BrokerMark } from "./broker-mark";
 import { ConnDialog } from "./conn-dialog";
@@ -350,6 +351,13 @@ function AccountCard({
           {account.disabled ? (
             <span className="db-orders-off" title="Logged in as usual, but places no orders until you turn them on">
               Orders off
+            </span>
+          ) : account.limit_hit ? (
+            <span
+              className="db-orders-off"
+              title={`It hit its ${LIMIT_NAMES[account.limit_hit]}: strategy positions are closed and no strategy can enter here for the rest of the day`}
+            >
+              {account.limit_hit === "max_loss" ? "Max loss hit" : "Max target hit"}
             </span>
           ) : (
             (paper || account.broker_name !== account.label) && (

@@ -68,12 +68,17 @@ class RecoveryMixin:
         for leg, account, order in unconfirmed:
             if not order.final and not order.scheduled:
                 self._resend(leg, account, order)
+        self._roll_closes(self.clock())
+        if self.limits:
+            self._check_limits(self.clock())
         self._after()
         return restored
 
     def _resend(self, leg: Leg, account: LegAccount, order: LegOrder) -> None:
         if order.kind == "entry":
             order.stale = True
+            if not order.cancel and self._halted(account.account_id) is not None:
+                order.cancel = "kill"
         if order.kind == STOP and not order.cancel and leg.state in OPEN_STATES:
             target = self._stop_target(leg, account)
             if target is not None:

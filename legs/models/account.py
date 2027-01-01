@@ -34,6 +34,7 @@ class LegAccount:
     market_exit: bool = False
     flat_lots: int = 0
     flat_price: float | None = None
+    flat_at: str | None = None
     entry_tries: int = 0
     exit_tries: int = 0
     stopped: bool = False
@@ -176,6 +177,7 @@ class LegAccount:
             "market_exit": self.market_exit,
             "flat_lots": self.flat_lots,
             "flat_price": self.flat_price,
+            "flat_at": self.flat_at,
             "entry_tries": self.entry_tries,
             "exit_tries": self.exit_tries,
             "stop_state": self.stop_state(stops_on, done),
@@ -204,6 +206,7 @@ class LegAccount:
             market_exit=bool(data.get("market_exit")),
             flat_lots=int(data.get("flat_lots") or 0),
             flat_price=as_float(data.get("flat_price")),
+            flat_at=data.get("flat_at"),
             entry_tries=int(data.get("entry_tries") or 0),
             exit_tries=int(data.get("exit_tries") or 0),
             stopped=bool(data.get("stopped")),

@@ -49,6 +49,20 @@ class HandlersMixin:
                 manager.seed_price(key, found[0], found[1])
                 manager.seed_close(key, found[0], found[1])
 
+    async def seed_marks(self) -> None:
+        if self.redis is None:
+            return
+        keys = self.manager.unmarked()
+        results = await asyncio.gather(
+            *(asyncio.wait_for(price_from_redis(self.redis, key), SEED_TIMEOUT) for key in keys),
+            return_exceptions=True,
+        )
+        for key, found in zip(keys, results, strict=True):
+            if isinstance(found, BaseException):
+                log.warning("Couldn't read the last price of %s from Redis (%s)", key, type(found).__name__)
+            elif found is not None:
+                self.manager.marks[key] = found[0]
+
     async def settled(self, strategy_id: str | None = None) -> None:
         if self.subscription is None:
             return

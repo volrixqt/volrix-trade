@@ -23,6 +23,41 @@ class ScheduledLoginOut(BaseModel):
     last_message: str | None
 
 
+class LimitHitOut(BaseModel):
+    kind: Literal["max_loss", "max_profit"]
+    day: str
+    at: datetime
+    pnl: float
+    limit: float
+    currency: str
+    count_from: Literal["today", "entry"] = "today"
+
+
+class LimitsOut(BaseModel):
+    account_id: int
+    currency: str
+    max_loss: float | None
+    max_profit: float | None
+    count_from: Literal["today", "entry"]
+    pnl: float | None
+    pnl_today: float | None
+    pnl_entry: float | None
+    estimated: list[str]
+    watching: bool
+    hit: LimitHitOut | None
+    closing: bool
+
+
+class LimitsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_loss: float | None
+    max_profit: float | None
+    count_from: Literal["today", "entry"] | None = Field(
+        None, description="How positions held since an earlier day count; leave out to keep the saved choice"
+    )
+
+
 class AccountOut(BaseModel):
     id: int
     broker: str
@@ -44,6 +79,7 @@ class AccountOut(BaseModel):
     session: SessionOut
     last_error: str | None
     disabled: bool
+    limit_hit: LimitHitOut | None
     leverage: dict[str, str]
     redirect_url: str
     created_at: datetime

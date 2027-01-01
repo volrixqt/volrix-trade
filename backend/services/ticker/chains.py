@@ -232,23 +232,29 @@ async def previous_closes(app, redis, latest: dict[str, Quote]) -> dict[str, flo
     for key, quote in latest.items():
         by_day.setdefault(datetime.fromtimestamp(quote.ts / 1000, IST).date(), []).append(key)
     for session, keys in by_day.items():
-        missing = list(keys)
-        if redis is not None:
-            try:
-                for back in range(1, store.KEEP_DAYS + 1):
-                    if not missing:
-                        break
-                    quotes = await _latest_on(redis, session - timedelta(days=back), missing)
-                    out.update({k: q.price for k, q in quotes.items()})
-                    missing = [k for k in missing if k not in out]
-            except Exception as exc:
-                log.warning("Redis isn't reachable for previous closes (%s)", type(exc).__name__)
-        if not missing:
-            continue
-        end = day_bounds_ms(session, session)[0] - 1
-        reply = await quietly(app, "closes_before", {"keys": missing, "end": end})
-        if reply is not None:
-            out.update({str(k): float(v) for k, v in (reply.get("closes") or {}).items()})
+        out.update(await closes_before(app, redis, session, keys))
+    return out
+
+
+async def closes_before(app, redis, session: date, keys: list[str]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    missing = list(keys)
+    if redis is not None:
+        try:
+            for back in range(1, store.KEEP_DAYS + 1):
+                if not missing:
+                    break
+                quotes = await _latest_on(redis, session - timedelta(days=back), missing)
+                out.update({k: q.price for k, q in quotes.items()})
+                missing = [k for k in missing if k not in out]
+        except Exception as exc:
+            log.warning("Redis isn't reachable for previous closes (%s)", type(exc).__name__)
+    if not missing:
+        return out
+    end = day_bounds_ms(session, session)[0] - 1
+    reply = await quietly(app, "closes_before", {"keys": missing, "end": end})
+    if reply is not None:
+        out.update({str(k): float(v) for k, v in (reply.get("closes") or {}).items()})
     return out
 
 

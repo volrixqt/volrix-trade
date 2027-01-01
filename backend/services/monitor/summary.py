@@ -13,6 +13,7 @@ from ...database import monitor_summary as queries
 from ...database.session import utcnow
 from ...models import Order
 from ...nats import strategies as strategies_module
+from ..accounts.account_limits import hit_name, hit_text, limit_hit
 from ..accounts.accounts_sessions import account_disabled, session_active
 from ..strategies import pnl, strategies_legs, strategies_read
 from ..strategies import spec as spec_module
@@ -279,6 +280,7 @@ async def build(request: Request, db) -> dict[str, Any]:
                 "mode": "paper" if pnl.is_paper(broker) else "live",
                 "logged_in": bool(account and session_active(account)),
                 "disabled": bool(account and account_disabled(account)),
+                "limit_hit": hit["kind"] if account and (hit := limit_hit(account)) else None,
                 "money": {},
                 "open_legs": 0,
                 "strategies": {},
@@ -449,6 +451,20 @@ async def build(request: Request, db) -> dict[str, Any]:
                 }
             )
 
+    for account in accounts.values():
+        hit = limit_hit(account)
+        if hit is None:
+            continue
+        issues.append(
+            {
+                "severity": "warning",
+                "kind": "limit_hit",
+                "title": f"{account.label} hit its {hit_name(hit)}",
+                "detail": f"{hit_text(hit)} Volrix closes its strategy positions and lets no strategy "
+                "enter there for the rest of the day.",
+                "account_id": account.id,
+            }
+        )
     issues.extend(no_price_issues(legs, int(time.time() * 1000)))
     issues.extend(mismatch_issues(legs))
     issues.extend(unconfirmed_issues(open_orders, accounts))

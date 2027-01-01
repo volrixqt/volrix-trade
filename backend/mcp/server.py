@@ -88,6 +88,8 @@ INSTRUCTIONS = (
     "(a strategy that also trades on other accounts only stops taking new entries on the chosen ones) and, with "
     "action stop_squareoff, exits their open legs. Call it without confirm to see the plan, show it to the user, "
     "then call it again with confirm=true. square_off_everything is the older all-accounts version. "
+    "An account can have a daily max loss and max target (get_/set_account_limits): when one is hit, Volrix closes "
+    "its strategy positions and blocks new entries there for the day. "
     "Every page of the website has tools here, settings included (get_/set_..._settings, market hours, job times, "
     "static IPs, leverage, Telegram, market data). "
     "Tools marked destructive place, change or cancel real orders, stop trading or delete something: confirm with "
@@ -145,6 +147,8 @@ OUTSIDE = frozenset(
         "logout_broker",
         "get_account_leverage",
         "set_account_leverage",
+        "set_account_limits",
+        "resume_account_after_limit",
         "refresh_instruments",
         "refresh_stock_lists",
         "control_stream",

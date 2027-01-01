@@ -18,6 +18,7 @@ import { useSort, type SortColumns } from "@/lib/use-sort";
 
 import { AccountForm } from "./account-form";
 import { AccountLeverageCard } from "./account-leverage";
+import { AccountLimitsCard } from "./account-limits";
 import { LoginProblem, SessionPill } from "./account-status";
 import { BrokerMark } from "./broker-mark";
 import { InfoTip } from "./compact-ui";
@@ -443,6 +444,10 @@ export function AccountDetail({
           )}
 
           {!simulated && active && <FundsSection accountId={current.id} onSessionLost={account.reload} />}
+
+          <section className="connect-section cd-flat">
+            <AccountLimitsCard accountId={current.id} onChange={account.reload} />
+          </section>
 
           {current.broker === "delta" && active && (
             <section className="connect-section cd-flat">

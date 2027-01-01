@@ -10,13 +10,16 @@ from core.trading.position_check import DEFAULTS as POSITION_CHECK
 from core.trading.position_check import PositionCheck
 
 from ..models.leg import Leg
+from ..models.limit import AccountLimit
 from ..models.values import iso_ms
 from .accounts import AccountsMixin
 from .build import BuildMixin
+from .day_pnl import DayPnlMixin
 from .entries import EntryMixin
 from .exits import ExitMixin
 from .hedges import HedgesMixin
 from .levels import LevelsMixin
+from .limits import LimitsMixin
 from .modifies import ModifyMixin
 from .order_events import OrderEventsMixin
 from .orders import OrdersMixin
@@ -57,6 +60,8 @@ class LegManager(
     StopOrdersMixin,
     StopExitsMixin,
     AccountsMixin,
+    LimitsMixin,
+    DayPnlMixin,
 ):
     def __init__(
         self,
@@ -65,14 +70,21 @@ class LegManager(
         clock: Clock | None = None,
         new_uid: Callable[[], str] | None = None,
         on_forget: Callable[[str], None] | None = None,
+        on_limit: Callable[[dict[str, Any]], None] | None = None,
     ):
         self.publish = publish
         self.on_forget = on_forget
+        self.on_limit = on_limit
         self.clock = clock or wall_ms
         self.new_uid = new_uid or (lambda: uuid.uuid4().hex[:10])
         self.legs: dict[str, Leg] = {}
         self.latest: dict[tuple[str, str], str] = {}
         self.prices: dict[str, tuple[float, int]] = {}
+        self.marks: dict[str, float] = {}
+        self.closes_day: str | None = None
+        self.day_closes: dict[str, tuple[float, bool]] = {}
+        self.close_waits: dict[str, int] = {}
+        self.limits: dict[int, AccountLimit] = {}
         self.closes: dict[str, tuple[float, int]] = {}
         self.quotes: dict[str, tuple[float | None, float | None, int]] = {}
         self.tick_watch: dict[str, dict[str, Leg]] = {}
@@ -131,4 +143,9 @@ class LegManager(
             "stops": self._op_stops,
             "account_stop": self._op_account_stop,
             "stop_account": self._op_stop_account,
+            "limits_sync": self._op_limits_sync,
+            "limits_status": self._op_limits_status,
+            "limits_closes": self._op_limits_closes,
+            "limits_set": self._op_limits_set,
+            "limits_resume": self._op_limits_resume,
         }

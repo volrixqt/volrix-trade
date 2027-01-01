@@ -396,6 +396,7 @@ class EntryMixin:
         if not isinstance(data, dict):
             raise LegError("The add request has no leg.")
         leg = self._build(data)
+        self._drop_halted(leg)
         latest = self._latest(leg.strategy_id, leg.leg_id)
         if latest is not None and latest.state != DONE:
             state = "waiting" if latest.state == WT else "open"
@@ -457,6 +458,7 @@ class EntryMixin:
         if old.session_exit_at_ms and now >= old.session_exit_at_ms:
             raise LegError(f"The session is over for {old.label}, so it can't be re-entered.")
         leg = self._build(self._reentry_request(old, request.get("accounts")))
+        self._drop_halted(leg)
         known = [other.stop_until_ms for other in self._strategy_legs(old.strategy_id)]
         known.append(self.stop_until.get(old.strategy_id))
         known = [value for value in known if value is not None]

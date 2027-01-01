@@ -11,6 +11,7 @@ from ...database.session import utcnow
 from ...models import BrokerAccount, StaticIp
 from ...schemas.accounts import AccountOut, ScheduledLoginOut, SessionOut
 from ..access.crypto import VaultError
+from .account_limits import hit_out
 from .accounts_clients import AppSource, redirect_url, vault
 from .accounts_schedule import login_calendar, login_schedule
 from .accounts_sessions import account_disabled, code_login, login_method, redirect_login
@@ -101,6 +102,7 @@ async def account_out(
         ),
         last_error=account.last_error,
         disabled=account_disabled(account),
+        limit_hit=hit_out(account),
         leverage=leverage_settings(account),
         redirect_url=redirect_url(account.broker),
         created_at=account.created_at,

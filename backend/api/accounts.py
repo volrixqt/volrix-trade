@@ -12,6 +12,8 @@ from ..schemas.accounts import (
     CodeLoginStart,
     LeverageOut,
     LeverageUpdate,
+    LimitsOut,
+    LimitsUpdate,
     LoginCallback,
     LoginPaste,
     LoginUrl,
@@ -19,7 +21,13 @@ from ..schemas.accounts import (
 )
 from ..schemas.envelope import Envelope
 from ..services.access.auth import current_user, session_owner
-from ..services.accounts import accounts, accounts_credentials, accounts_leverage, accounts_login
+from ..services.accounts import (
+    account_limits,
+    accounts,
+    accounts_credentials,
+    accounts_leverage,
+    accounts_login,
+)
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
 
@@ -134,3 +142,18 @@ async def update_leverage(
     account_id: int, body: LeverageUpdate, request: Request, db: Db
 ) -> Envelope[LeverageOut]:
     return await accounts_leverage.update_leverage(account_id, body, request, db)
+
+
+@router.get("/accounts/{account_id}/limits")
+async def read_limits(account_id: int, request: Request, db: Db) -> LimitsOut:
+    return await account_limits.read_limits(account_id, request, db)
+
+
+@router.put("/accounts/{account_id}/limits")
+async def update_limits(account_id: int, body: LimitsUpdate, request: Request, db: Db) -> LimitsOut:
+    return await account_limits.update_limits(account_id, body, request, db)
+
+
+@router.post("/accounts/{account_id}/limits/resume")
+async def resume_account(account_id: int, request: Request, db: Db) -> LimitsOut:
+    return await account_limits.resume_account(account_id, request, db)

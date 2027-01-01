@@ -20,6 +20,8 @@ class RegistryMixin:
         return dropped
 
     def _forget_leg(self, leg: Leg) -> None:
+        if self.limits:
+            self._keep_pnl(leg)
         self._unwatch(leg)
         self.legs.pop(leg.uid, None)
         self.unmanaged.add(leg.uid)

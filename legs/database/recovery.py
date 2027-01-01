@@ -10,6 +10,7 @@ from core.security.text import clean
 
 from ..config.manager import CATEGORY
 from ..config.nats import BACKEND_WAIT, HELD_KEEP_DAYS
+from ..models.limit import LIMIT_PREFIX
 from ..nats.requests import _open_legs
 from .state import UNSIGNED, Doubt
 
@@ -43,6 +44,9 @@ class StateRecoveryMixin:
             return await _open_legs(self.nc, stop)
         stored = await self.state.load()
         doubtful: dict[str, Doubt] = dict(getattr(self.state, "doubtful", None) or {})
+        limits = [stored.pop(uid) for uid in list(stored) if uid.startswith(LIMIT_PREFIX)]
+        for uid in [uid for uid in doubtful if uid.startswith(LIMIT_PREFIX)]:
+            log.warning("Ignored unverified account limits %s (%s)", clean(uid, 40), doubtful.pop(uid).reason)
         backend = await _open_legs(self.nc, stop, wait=BACKEND_WAIT)
         if backend is None and doubtful:
             log.error(
@@ -69,13 +73,15 @@ class StateRecoveryMixin:
                 "The backend didn't list open legs within %.0f s; recovering from the state store",
                 BACKEND_WAIT,
             )
-            return {"legs": list(stored.values()), "orders": {}}
+            return {"legs": list(stored.values()), "orders": {}, "limit_states": limits}
         self.recovered_from = "the leg state store and the backend"
         listed = backend.get("legs") or []
         self.settle_doubtful(doubtful, {str(leg.get("uid")) for leg in listed if leg.get("uid")})
         return {
             "legs": merge_snapshots(stored, listed),
             "orders": backend.get("orders") or {},
+            "limits": backend.get("limits"),
+            "limit_states": limits,
         }
 
     def settle_doubtful(self, doubtful: dict[str, Doubt], listed: set[str]) -> None:

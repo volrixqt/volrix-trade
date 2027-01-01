@@ -29,12 +29,16 @@ NO_PRICE_MS = 30_000
 ORPHAN_EVERY_MS = 5 * 60_000
 NO_PRICE_CHECK_MS = 1000
 ADD_MANY_MAX = 50
+LIMIT_CONFIRM_MS = 1000
+LIMIT_EXIT_RETRIES = 5
+CLOSE_WAIT_MS = 2 * 60_000
+LIMIT_EXIT_RETRY_MS = 5000
 NEW_LEG_OPS = ("add", "add_many", "reenter")
 DROP_REASONS = {
     "exit": "the leg was exited before it was due",
     "flat": "the account was marked flat by hand",
     "manual": "replaced by an order sent by hand",
-    "kill": "the account was stopped by the kill switch",
+    "kill": "the account was stopped",
 }
 CLOSE_CARRY_MS = 90_000
 LEVELS_CLOSE_MS = 2 * 60_000

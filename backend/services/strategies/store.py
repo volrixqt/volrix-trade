@@ -36,6 +36,7 @@ from ...models import (
 )
 from ...nats.strategies import assignment_changed, bind, drained
 from ...nats.strategies_events import _consume
+from ..accounts.account_limits import limit_rows, store_limit_event
 from ..trading.orders_events import CHILD_FIELDS, PARENT_FIELDS
 from ..updates import post_update
 from .code_check import check
@@ -165,8 +166,10 @@ async def store_leg(db: AsyncSession, snapshot: dict[str, Any], message: str | N
 
 
 async def store_leg_event(
-    db: AsyncSession, payload: dict[str, Any], redis=None, *, defer: bool = False
+    db: AsyncSession, payload: dict[str, Any], redis=None, *, defer: bool = False, app: FastAPI | None = None
 ) -> Callable[[], Awaitable[None]] | None:
+    if payload.get("type") == "account_limit":
+        return await store_limit_event(db, payload, app)
     if payload.get("type") == "account_stop":
         from .strategy_controls import stop_account_after_entry
 
@@ -388,8 +391,9 @@ async def open_legs(subscription, after: int = 0) -> dict[str, Any]:
             page.append(row.snapshot)
             size += weight
         orders = await stored_parents(db, intent_ids(page))
+        limits = await limit_rows(db) if after == 0 else None
     following = after + len(page)
-    return {"ok": True, "legs": page, "orders": orders, "next": following if following < len(rows) else None}
+    return {"ok": True, "legs": page, "orders": orders, "next": following if following < len(rows) else None, "limits": limits}
 
 
 async def enabled_accounts(db: AsyncSession, strategy_id: int) -> list[StrategyAccount]:
@@ -484,7 +488,9 @@ async def run(app: FastAPI) -> None:
     await asyncio.gather(
         _consume(
             legs,
-            lambda db, payload: store_leg_event(db, payload, getattr(app.state, "redis", None), defer=True),
+            lambda db, payload: store_leg_event(
+                db, payload, getattr(app.state, "redis", None), defer=True, app=app
+            ),
             "leg",
             signed=True,
         ),

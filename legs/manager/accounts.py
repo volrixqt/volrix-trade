@@ -160,6 +160,10 @@ class AccountsMixin:
                 remark = "Every account was closed by its stop order or by hand"
             elif any(a.taken_over for a in leg.accounts):
                 remark = "Every account was closed by an exit order taken over from the engine"
+            elif any(self._halted(a.account_id) for a in leg.accounts):
+                remark = "Closed because the account hit its max loss or target"
+                self._exit(leg, reason="squareoff", remark=remark, lead=remark)
+                return
             else:
                 remark = "Every account was closed by hand"
             self._exit(leg, reason="manual", remark=remark, lead=remark)
@@ -205,6 +209,9 @@ class AccountsMixin:
         account = self._account(leg, request)
         if leg.state not in OPEN_STATES:
             raise LegError(f"{leg.label} isn't open, so its entry can't be retried.")
+        halted = self._halted(account.account_id)
+        if halted is not None:
+            raise LegError(f"{self._halted_text(halted)}.")
         if account.stopped:
             raise LegError(f"{self._who(account)} was closed by its stop order in {leg.label}.")
         if account.level_out:
@@ -241,6 +248,7 @@ class AccountsMixin:
         account.exit_due_ms = None
         held = account.held
         account.flat_lots = account.flat + held
+        account.flat_at = iso_ms(self.clock())
         if price is not None:
             account.flat_price = price
         account.closed_out = True

@@ -50,6 +50,7 @@ async def _open_legs(nc, stop: asyncio.Event, wait: float | None = None) -> dict
 async def _all_pages(nc, wait: float) -> dict[str, Any]:
     legs: list[dict[str, Any]] = []
     orders: dict[str, Any] = {}
+    limits = None
     after = 0
     while True:
         reply = await signing.request(nc, LEGS_OPEN, encode({"after": after}), wait=wait, what="list of open legs")
@@ -58,9 +59,11 @@ async def _all_pages(nc, wait: float) -> dict[str, Any]:
             return data
         legs.extend(data.get("legs") or [])
         orders.update(data.get("orders") or {})
+        if isinstance(data.get("limits"), list):
+            limits = data["limits"]
         following = data.get("next")
         if not isinstance(following, int) or following <= after:
-            return {"ok": True, "legs": legs, "orders": orders}
+            return {"ok": True, "legs": legs, "orders": orders, "limits": limits}
         after = following
 
 

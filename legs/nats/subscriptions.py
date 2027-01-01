@@ -35,7 +35,9 @@ class LegService(HandlersMixin, RequestsMixin, ClockMixin, StateRecoveryMixin):
         self.redis = redis
         self.publisher = publisher
         self.state = StateStore(publisher)
-        self.manager = LegManager(publish=StatefulPublish(publisher, self.state), on_forget=self.state.drop)
+        self.manager = LegManager(
+            publish=StatefulPublish(publisher, self.state), on_forget=self.state.drop, on_limit=self.state.save
+        )
         self.subscription = None
         self.waiters: list[asyncio.Future] = []
         self.idle = False
@@ -76,6 +78,7 @@ class LegService(HandlersMixin, RequestsMixin, ClockMixin, StateRecoveryMixin):
         if snapshot is None:
             return False
         self.manager.unmanaged.update(self.held)
+        self.manager.restore_limits(snapshot.get("limit_states") or [], snapshot.get("limits"))
         restored = self.manager.restore(snapshot.get("legs") or [], snapshot.get("orders") or {})
         for leg in list(self.manager.legs.values()):
             self.state.save(self.manager.snapshot(leg))
@@ -86,6 +89,7 @@ class LegService(HandlersMixin, RequestsMixin, ClockMixin, StateRecoveryMixin):
             self.recovered_from,
         )
         state_key()
+        await self.seed_marks()
         limits = {"pending_msgs_limit": 200_000, "pending_bytes_limit": 512 * 1024 * 1024}
         await self.nc.subscribe("md.tick.>", cb=self.on_ticks, **limits)
         await self.nc.subscribe("md.bar.>", cb=self.on_bars, **limits)

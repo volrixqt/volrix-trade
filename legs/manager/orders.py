@@ -64,6 +64,9 @@ class OrdersMixin:
 
     def _place(self, leg: Leg, account: LegAccount, order: LegOrder, price: float | None) -> None:
         now = self.clock()
+        if order.kind == "entry" and self._halted(account.account_id) is not None:
+            self._drop(order, "CANCELLED", "Not sent: the account was stopped by its limit.", "kill")
+            return
         style = self._style(leg, order.kind, account)
         limit = None
         base, _ = self.limit_base(leg.instrument, order.side, style["buffer"], price)

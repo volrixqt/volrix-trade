@@ -14,7 +14,8 @@ On a strategy with a real account linked (kind `live` or `live_paper`):
 - Leg actions: `exit_leg`, `exit_leg_account`, `partial_exit_leg`, `modify_leg`, `set_leg_risk`,
   `retry_leg_entry`, `reenter_leg`, `place_leg_stop_order`, `mark_leg_flat`.
 - Orders: `place_order`, `modify_order`, `cancel_order`, `place_test_order`, `cancel_test_order`.
-- Accounts: `square_off_account`, `square_off_everything`, `kill_switch`.
+- Accounts: `square_off_account`, `square_off_everything`, `kill_switch`, `set_account_limits`,
+  `resume_account_after_limit`.
 
 On a strategy with only the Paper account (kind `paper`) the same calls simulate and reach no
 broker.
@@ -25,6 +26,36 @@ broker.
 `stop_squareoff`, exits their open legs. Call it without `confirm` first: it returns the plan.
 Show the plan to the user, then call it again with `confirm=true`. `pause_all_entries` stops new
 entries everywhere while open legs stay protected.
+
+## Max loss and max target per account
+
+`set_account_limits` gives an account a daily max loss and max target, in its own currency (INR, USD
+for Delta). When the account's strategy P&L reaches one, Volrix by itself:
+
+1. marks the account as stopped, so no strategy can enter there for the rest of the day;
+2. cancels entries that aren't filled, and exits whatever fills before the cancel arrives;
+3. exits every strategy position there at market, buying back shorts first. A position whose market
+   is closed is exited when it opens.
+
+Only that account stops. Strategies keep running and trade on their other accounts as usual; on the
+stopped account their entries are refused and logged.
+
+The P&L counts open and booked profit of every strategy on the account, before charges. Orders placed
+by hand aren't counted or closed. Exits fill at market, so the final P&L can pass the limit.
+
+`count_from` decides how a position held since an earlier day counts:
+
+- `today` (the default): only today's move, from the previous day's close. A slow loss over several
+  days may never reach the limit, so a positional strategy still needs its own stop.
+- `entry`: its whole P&L since entry, so an old loss or profit can reach the limit today.
+
+Positions opened today count from entry either way. When a limit is hit, positional trades on the
+account are closed too, whichever is chosen. `estimated` names contracts whose previous close wasn't
+found; they count from the first price Volrix had for them today.
+
+The account trades again the next day by itself. To trade again the same day, raise the limit, then
+call `resume_account_after_limit`.
+`get_account_limits` shows the P&L counted and whether the account is stopped.
 
 ## Before going live
 

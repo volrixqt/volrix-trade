@@ -148,10 +148,38 @@ export type Account = {
   };
   last_error: string | null;
   disabled: boolean;
+  limit_hit: LimitHit | null;
   leverage: Record<string, string>;
   redirect_url: string;
   created_at: string;
   updated_at: string;
+};
+
+export type LimitHit = {
+  kind: "max_loss" | "max_profit";
+  day: string;
+  at: string;
+  pnl: number;
+  limit: number;
+  currency: string;
+  count_from: CountFrom;
+};
+
+export type CountFrom = "today" | "entry";
+
+export type AccountLimits = {
+  account_id: number;
+  currency: string;
+  max_loss: number | null;
+  max_profit: number | null;
+  count_from: CountFrom;
+  pnl: number | null;
+  pnl_today: number | null;
+  pnl_entry: number | null;
+  estimated: string[];
+  watching: boolean;
+  hit: LimitHit | null;
+  closing: boolean;
 };
 
 export type LeverageProduct = {
@@ -2495,6 +2523,7 @@ export type MonitorAccount = {
   mode: "live" | "paper";
   logged_in: boolean;
   disabled?: boolean;
+  limit_hit?: LimitHit["kind"] | null;
   money: MoneyByCurrency;
   open_legs: number;
   running_strategies: number;

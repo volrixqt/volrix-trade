@@ -30,6 +30,9 @@ log = logging.getLogger("volrix.legs")
 class TimersMixin:
     def tick_clock(self, now: int | None = None) -> None:
         now = self.clock() if now is None else now
+        self._roll_closes(now)
+        if self.limits:
+            self._check_limits(now)
         for leg in list(self.legs.values()):
             if leg.state == DONE and leg.final and not leg.trail_due:
                 continue
