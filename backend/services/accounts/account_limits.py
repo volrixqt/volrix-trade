@@ -25,6 +25,7 @@ from ...schemas.accounts import LimitHitOut, LimitsOut, LimitsUpdate
 from ..ticker.chains import closes_before
 from ..updates import post_update
 from .accounts_sessions import get_account
+from .delta_currency import delta_currency
 
 log = logging.getLogger("volrix.limits")
 
@@ -38,6 +39,8 @@ MOVED_FIELDS = ("today_stop", "today_target")
 TODAY = "today"
 ENTRY = "entry"
 COUNT_FROM = "count_from"
+CURRENCY = "currency"
+DELTA = "delta"
 SIGNS = {"INR": "₹", "USD": "$"}
 LEGS_TIMEOUT = 3.0
 SYNC_EVERY = 60.0
@@ -111,7 +114,23 @@ def _set(account: BrokerAccount, name: str, value: Any) -> None:
 
 
 def limits_currency(account: BrokerAccount) -> str:
-    return "USD" if account.broker == "delta" else "INR"
+    """The currency the saved limits were entered in, which the leg handler keeps to. Changing the display setting
+    never changes a saved limit."""
+    if account.broker != DELTA:
+        return "INR"
+    saved = (account.settings or {}).get(LIMITS_SETTING)
+    return "INR" if isinstance(saved, dict) and saved.get(CURRENCY) == "INR" else "USD"
+
+
+async def shown_currency(db: AsyncSession, account: BrokerAccount) -> str:
+    return await delta_currency(db) if account.broker == DELTA else "INR"
+
+
+def converted(value: float | None, source: str, target: str) -> float | None:
+    if value is None or source == target:
+        return value
+    rate = float(usd_inr())
+    return round(value * rate if target == "INR" else value / rate, 2)
 
 
 def amount(value: float, currency: str) -> str:
@@ -182,22 +201,24 @@ async def _legs(app: FastAPI, op: str, **fields: Any) -> dict[str, Any]:
     return reply["account"]
 
 
-def _out(account: BrokerAccount, live: dict[str, Any] | None) -> LimitsOut:
+def _out(account: BrokerAccount, live: dict[str, Any] | None, shown: str) -> LimitsOut:
+    saved = partial(converted, source=limits_currency(account), target=shown)
+    counting = partial(converted, source=str((live or {}).get("currency") or "INR"), target=shown)
     limits = account_limits(account)
     moved = moved_today(account)
     hit = live.get("halt") if live is not None else limit_hit(account)
     counted = (live or {}).get("counted") or {}
     return LimitsOut(
         account_id=account.id,
-        currency=limits_currency(account),
-        max_loss=limits.get("max_loss"),
-        max_profit=limits.get("max_profit"),
+        currency=shown,
+        max_loss=saved(limits.get("max_loss")),
+        max_profit=saved(limits.get("max_profit")),
         count_from=count_from(account),
-        today_stop=moved.get("today_stop"),
-        today_target=moved.get("today_target"),
-        pnl=live.get("pnl") if live is not None else None,
-        pnl_today=counted.get(TODAY),
-        pnl_entry=counted.get(ENTRY),
+        today_stop=saved(moved.get("today_stop")),
+        today_target=saved(moved.get("today_target")),
+        pnl=counting((live or {}).get("pnl")),
+        pnl_today=counting(counted.get(TODAY)),
+        pnl_entry=counting(counted.get(ENTRY)),
         estimated=(live or {}).get("estimated") or [],
         watching=live is not None,
         hit=None if not hit else LimitHitOut.model_validate(hit),
@@ -209,8 +230,9 @@ def _out(account: BrokerAccount, live: dict[str, Any] | None) -> LimitsOut:
 async def read_limits(account_id: int, request: Request, db: Db) -> LimitsOut:
     account = await get_account(db, account_id)
     row = _row(account)
+    shown = await shown_currency(db, account)
     await db.commit()
-    return _out(account, await _status(request.app, row))
+    return _out(account, await _status(request.app, row), shown)
 
 
 def _clean(body: LimitsUpdate) -> dict[str, float]:
@@ -243,8 +265,13 @@ async def update_limits(account_id: int, body: LimitsUpdate, request: Request, d
     async with _config_lock:
         account = await get_account(db, account_id)
         row = _row(account)
+        shown = await shown_currency(db, account)
+        currency = body.currency or shown
+        if currency == "USD" and account.broker != DELTA:
+            raise FieldErrors({CURRENCY: "This account's limits are in INR."})
         counted = body.count_from or row[COUNT_FROM]
-        moved = _moved(body, moved_today(account))
+        kept = {name: converted(value, row[CURRENCY], currency) for name, value in moved_today(account).items()}
+        moved = _moved(body, kept)
         await db.commit()
         await _status(request.app, row)
         live = await _legs(
@@ -252,7 +279,7 @@ async def update_limits(account_id: int, body: LimitsUpdate, request: Request, d
             "limits_set",
             account_id=account_id,
             **{name: wanted.get(name) for name in FIELDS},
-            currency=row["currency"],
+            currency=currency,
             usd_inr=row["usd_inr"],
             count_from=counted,
             **_moved_row(moved),
@@ -263,10 +290,12 @@ async def update_limits(account_id: int, body: LimitsUpdate, request: Request, d
             saved[COUNT_FROM] = ENTRY
         if moved:
             saved[MOVED] = {"day": _ist_day(), **moved}
+        if saved and account.broker == DELTA:
+            saved[CURRENCY] = currency
         _set(account, LIMITS_SETTING, saved)
         account.updated_at = utcnow()
         await db.commit()
-    return _out(account, live)
+    return _out(account, live, shown)
 
 
 async def resume_account(account_id: int, request: Request, db: Db) -> LimitsOut:
@@ -277,8 +306,9 @@ async def resume_account(account_id: int, request: Request, db: Db) -> LimitsOut
         account = await get_account(db, account_id)
         _set(account, HIT_SETTING, None)
         account.updated_at = utcnow()
+        shown = await shown_currency(db, account)
         await db.commit()
-    return _out(account, live)
+    return _out(account, live, shown)
 
 
 async def sync(app: FastAPI) -> bool:

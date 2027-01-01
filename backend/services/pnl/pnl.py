@@ -15,7 +15,7 @@ from ...database import pnl as queries
 from ...database.session import Db
 from ...database.updates import load_setting
 from ...models import BrokerAccount, StrategyPnl, StrategyRun
-from ..accounts.funds import FUNDS_KEY
+from ..accounts.delta_currency import FUNDS_KEY
 from ..history import history
 from ..strategies import pnl
 from . import series

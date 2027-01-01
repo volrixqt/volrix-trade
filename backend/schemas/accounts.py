@@ -57,6 +57,9 @@ class LimitsUpdate(BaseModel):
 
     max_loss: float | None
     max_profit: float | None
+    currency: Literal["INR", "USD"] | None = Field(
+        None, description="The currency of these amounts. Leave it out for the one get_account_limits shows"
+    )
     count_from: Literal["today", "entry"] | None = Field(
         None, description="How positions held since an earlier day count; leave out to keep the saved choice"
     )

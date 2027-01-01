@@ -99,7 +99,7 @@ type Entry = { tab: SettingsTab; label: string; detail: string; keywords?: strin
 
 const ENTRIES: Entry[] = [
   { tab: "general", label: "Theme", detail: "Light, dark or follow the system", keywords: "appearance colour color mode", target: "settings-theme" },
-  { tab: "general", label: "Delta Exchange balances", detail: "Show them in rupees or dollars", keywords: "delta usd inr rupees dollars currency funds margin balance rate", target: "settings-delta-currency" },
+  { tab: "general", label: "Delta Exchange amounts", detail: "Show them in rupees or dollars", keywords: "delta usd inr rupees dollars currency funds margin balance rate limits max loss target", target: "settings-delta-currency" },
   { tab: "account", label: "Signed-in account", detail: "The email you sign in with", keywords: "email user login profile", target: "settings-account" },
   { tab: "account", label: "Change password", detail: "Set a new sign-in password", keywords: "password security login reset", target: "account-current-password" },
   { tab: "security", label: "Two-factor sign-in", detail: "Ask for an authenticator code after the password", keywords: "2fa mfa totp otp authenticator google microsoft authy code security login two factor", target: "settings-two-factor" },
@@ -524,13 +524,13 @@ function DeltaCurrencyRow() {
     <div className="settings-row">
       <div className="settings-row-text">
         <span className="settings-row-label" id="settings-delta-currency-label">
-          Show Delta Exchange balances in
+          Show Delta Exchange amounts in
         </span>
         <span className="field-hint">
           {failure ? (
             <span className="text-danger">{failure}</span>
           ) : (
-            `Delta reports USD. Rupees use its fixed ${rate} per $. P&L stays in USD.`
+            `Delta reports USD. Rupees use its fixed ${rate} per $. An account's max loss and target for the day follow this too.`
           )}
         </span>
       </div>

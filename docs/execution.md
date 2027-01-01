@@ -21,7 +21,9 @@ Each account can have a max loss and a max target for the day. When the account'
 
 ### Set the limits
 
-Open **Connections**, choose the account and find **Max loss and target for the day**. Enter one amount or both, in the account's currency, and click **Save limits**. To remove a limit, clear its box and save. Volrix refuses a limit that the P&L has already passed.
+Open **Connections**, choose the account and find **Max loss and target for the day**. Enter one amount or both and click **Save limits**. To remove a limit, clear its box and save. Volrix refuses a limit that the P&L has already passed.
+
+Amounts are in rupees. For Delta Exchange they follow **Settings → General → Show Delta Exchange amounts in**, so you can use rupees or dollars. Volrix converts at Delta's fixed rate of ₹80 per dollar. If you change that setting later, a saved limit stays the same and is only shown in the other currency.
 
 <img src="images/account-limits.webp" width="800" alt="The max loss and target card on an account's page, with both amounts and the choice between today's move only and from entry">
 

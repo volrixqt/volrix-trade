@@ -666,7 +666,8 @@ class LimitsMixin:
         now = self.clock()
         self._note_marks(now)
         limit = self.limits.get(account_id) or AccountLimit(account_id)
-        wanted = AccountLimit.from_snapshot({**limit.snapshot(), **self._limit_fields(request)})
+        wanted = AccountLimit.from_snapshot(limit.snapshot())
+        wanted.configure(self._limit_fields(request))
         day = self._today(now)
         stop, target = wanted.level(MAX_LOSS, day)[0], wanted.level(MAX_PROFIT, day)[0]
         if stop is not None and target is not None and stop >= target:

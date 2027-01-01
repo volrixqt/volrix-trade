@@ -31,8 +31,9 @@ entries everywhere while open legs stay protected.
 
 This feature is in BETA. Tell the user so when you set it up, and to keep watching the account.
 
-`set_account_limits` gives an account a daily max loss and max target, in its own currency (INR, USD
-for Delta). When the account's strategy P&L reaches one, Volrix by itself:
+`set_account_limits` gives an account a daily max loss and max target in INR. For Delta they are in INR
+or USD, as the user chose in Settings: check `currency` in `get_account_limits` first, and send it with
+the amounts. When the account's strategy P&L reaches one, Volrix by itself:
 
 1. marks the account as stopped, so no strategy can enter there for the rest of the day;
 2. cancels entries that aren't filled, and exits whatever fills before the cancel arrives;

@@ -30,13 +30,13 @@ from ..access.crypto import VaultError
 from .accounts import last_funds_key
 from .accounts_clients import AppSource, broker_client, vault
 from .accounts_sessions import expire_session, get_account, stored_session
+from .delta_currency import FUNDS_KEY, delta_currency
 from .static_ips import account_route, note_route_failure
 
 log = logging.getLogger("volrix.funds")
 
 TIMEOUT = 25.0
 
-FUNDS_KEY = "funds_display"
 
 STATE_MESSAGES = {"logged_out": "Not logged in.", "expired": "The broker ended the session."}
 
@@ -228,8 +228,7 @@ async def account_funds(account_id: int, request: Request, db: Db) -> Envelope:
 
 
 async def _settings(db: Db) -> FundsSettingsOut:
-    stored = (await load_setting(db, FUNDS_KEY)).get("delta_currency")
-    return FundsSettingsOut(delta_currency=stored if stored in ("INR", "USD") else "INR", usd_inr=usd_inr())
+    return FundsSettingsOut(delta_currency=await delta_currency(db), usd_inr=usd_inr())
 
 
 async def funds_settings(db: Db) -> FundsSettingsOut:

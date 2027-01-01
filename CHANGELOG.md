@@ -9,7 +9,8 @@
   until the next day. Strategies keep running on their other accounts. You choose whether a position held since an
   earlier day counts only today's move or its whole P&L since entry. You can also move the stop or target for today
   only, for example to protect a profit. Find it on the account's page under Connections. Each exit is sent once: if
-  one fails, you get an alert and close that position yourself.
+  one fails, you get an alert and close that position yourself. On Delta Exchange the amounts are in rupees or dollars,
+  as you chose in Settings.
 
 ### Fixed
 

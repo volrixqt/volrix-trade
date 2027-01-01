@@ -86,11 +86,13 @@ class AccountLimit:
         return any(self.level(kind, day)[0] is not None for kind in LIMIT_NAMES)
 
     def configure(self, data: dict[str, Any]) -> bool:
-        before = self._settings()
+        before, kept_in = self._settings(), self.currency
         self.max_loss = _positive(data.get("max_loss"))
         self.max_profit = _positive(data.get("max_profit"))
         self.currency = "USD" if data.get("currency") == "USD" else "INR"
         self.usd_inr = _positive(data.get("usd_inr")) or self.usd_inr
+        rate = self.factor(kept_in)
+        self.offsets = {name: value * rate for name, value in self.offsets.items()}
         self.count_from = ENTRY if data.get("count_from") == ENTRY else TODAY
         self.moved_stop = _level(data.get("moved_stop"))
         self.moved_target = _level(data.get("moved_target"))

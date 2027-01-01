@@ -164,7 +164,8 @@ ROUTES: list[Route] = [
     R(
         "set_account_limits",
         "Set account max loss and target",
-        "BETA. Set an account's daily max loss and max target as positive amounts in its currency (INR, USD for Delta); send "
+        "BETA. Set an account's daily max loss and max target as positive amounts in INR, or for Delta in the currency get_account_limits shows (or the one in "
+        "currency); send "
         "both, null for none. count_from sets how positions held since an earlier day count: today (only today's move, "
         "from the previous close) or entry (whole P&L since entry); leave it out to keep the saved choice. To move the "
         "stop or target during the day, set today_stop or today_target to the P&L it should act at: today_stop 5000 "
