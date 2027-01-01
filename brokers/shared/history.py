@@ -72,8 +72,8 @@ HISTORY: dict[str, HistoryLimits] = {
     "angelone": HistoryLimits(
         30,
         True,
-        (Window(1, SECOND), Window(35, MINUTE)),
-        source="https://smartapi.angelbroking.com/docs/Historical",
+        (Window(1, SECOND), Window(9, 15 * SECOND), Window(33, MINUTE)),
+        source="https://smartapi.angelbroking.com/docs/RateLimit",
         oi_request=True,
         daily_days=2000,
     ),

@@ -57,7 +57,9 @@ class Account:
     daily_earliest: date | None = None
     failures: int = 0
     limited: int = 0
+    pauses: int = 0
     gate: asyncio.Lock = field(default_factory=asyncio.Lock)
+    turn: asyncio.Lock = field(default_factory=asyncio.Lock)
     rows: int = 0
     items: int = 0
     queued: int = 0
@@ -91,6 +93,23 @@ class Account:
             "items": self.items,
             "disabled": self.disabled,
         }
+
+
+class Turn:
+    def __init__(self, account: Account) -> None:
+        self.account = account
+        self.pauses = account.pauses
+
+    async def acquire(self) -> None:
+        account = self.account
+        async with account.turn:
+            while True:
+                async with account.gate:
+                    pass
+                await account.pacer.acquire()
+                if not account.gate.locked():
+                    break
+            self.pauses = account.pauses
 
 
 @dataclass

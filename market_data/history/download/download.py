@@ -71,6 +71,7 @@ from .records import (
     ItemFailed,
     Result,
     Stopped,
+    Turn,
     iso,
 )
 
@@ -486,8 +487,7 @@ class Downloader:
                 raise BrokerError(f"{account.label}: {account.disabled}")
             grant = account.grant
             generation = account.generation
-            async with account.gate:
-                pass
+            turn = Turn(account)
             try:
                 rows = await account.client.candles(
                     grant.credentials,
@@ -496,7 +496,7 @@ class Downloader:
                     lo,
                     hi,
                     oi=oi,
-                    pacer=account.pacer,
+                    pacer=turn,
                     http=account.http,
                     **self.options(item),
                 )
@@ -504,9 +504,11 @@ class Downloader:
                 rate_tries += 1
                 if rate_tries > RATE_TRIES:
                     raise BrokerError(str(exc) or "The broker kept refusing requests (rate limit).") from None
-                account.limited += 1
                 async with account.gate:
-                    await self.pause(min(RATE_BACKOFF * 2 ** (account.limited - 1), RATE_BACKOFF_MAX))
+                    if account.pauses == turn.pauses:
+                        account.limited += 1
+                        await self.pause(min(RATE_BACKOFF * 2 ** (account.limited - 1), RATE_BACKOFF_MAX))
+                        account.pauses += 1
                 continue
             except SessionExpired:
                 await self.renew(account, generation)
