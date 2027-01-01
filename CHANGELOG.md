@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A special session on a weekday, like Muhurat trading on Diwali, no longer counts as a full trading day. The day stays
+  closed until you open it with its hours in the market calendar.
+
 ## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
 
 ### Updating

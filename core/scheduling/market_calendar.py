@@ -560,7 +560,10 @@ class Calendar:
         events = self.events_on(segment, day)
         holidays = [e for e in events if not e.is_special]
         specials = [e for e in events if e.is_special]
-        resolved = self._holidays(segment, day, holidays) if holidays else self.regular(segment, day)
+        resolved = self.regular(segment, day)
+        closing = holidays or (specials if resolved.open else [])
+        if closing:
+            resolved = self._holidays(segment, day, closing)
         if not specials:
             return resolved
         return replace(resolved, specials=_unique(e.title for e in specials))
