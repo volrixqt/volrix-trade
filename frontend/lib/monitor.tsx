@@ -15,7 +15,7 @@ import {
 import { api, type CountFrom, type Currency, type MonitorSummary, type Money, type MoneyByCurrency } from "./api";
 
 type MonitorState = {
-  /** With today's P&L. */
+  /** With the P&L the user chose to see: from entry or today's. */
   data: MonitorSummary | null;
   streaming: boolean;
   error: string | null;
@@ -26,9 +26,8 @@ type MonitorState = {
 const POLL_MS = 2000;
 const SILENT_MS = 15_000;
 
-const MonitorContext = createContext<MonitorState & { fromEntry: MonitorSummary | null }>({
+const MonitorContext = createContext<MonitorState>({
   data: null,
-  fromEntry: null,
   streaming: false,
   error: null,
   updatedAt: null,
@@ -51,9 +50,9 @@ function ofToday(data: MonitorSummary): MonitorSummary {
   };
 }
 
-// The choice between today's P&L and the P&L from entry, shared by the dashboard and the top bar. It isn't saved,
-// so a page always opens on today's.
-let pnlView: CountFrom = "today";
+// The choice between the P&L from entry and today's P&L, shared by every page. It isn't saved, so the app always opens
+// on the P&L from entry.
+let pnlView: CountFrom = "entry";
 const viewListeners = new Set<() => void>();
 
 function watchView(listener: () => void) {
@@ -64,7 +63,7 @@ function watchView(listener: () => void) {
 }
 
 export function usePnlView(): [CountFrom, () => void] {
-  const view = useSyncExternalStore<CountFrom>(watchView, () => pnlView, () => "today");
+  const view = useSyncExternalStore<CountFrom>(watchView, () => pnlView, () => "entry");
   const swap = useCallback(() => {
     pnlView = pnlView === "today" ? "entry" : "today";
     viewListeners.forEach((listener) => listener());
@@ -73,6 +72,7 @@ export function usePnlView(): [CountFrom, () => void] {
 }
 
 export const PNL_VIEW_NAMES: Record<CountFrom, string> = { today: "P&L today", entry: "P&L from entry" };
+export const PNL_VIEW_SHORT: Record<CountFrom, string> = { today: "Today", entry: "From entry" };
 
 export function MonitorProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [data, setData] = useState<MonitorSummary | null>(null);
@@ -167,9 +167,10 @@ export function MonitorProvider({ enabled, children }: { enabled: boolean; child
     };
   }, [accept, refresh, enabled]);
 
-  const today = useMemo(() => (data ? ofToday(data) : null), [data]);
+  const [view] = usePnlView();
+  const shown = useMemo(() => (data && view === "today" ? ofToday(data) : data), [data, view]);
   return (
-    <MonitorContext.Provider value={{ data: today, fromEntry: data, streaming, error, updatedAt, refresh }}>
+    <MonitorContext.Provider value={{ data: shown, streaming, error, updatedAt, refresh }}>
       {children}
     </MonitorContext.Provider>
   );
@@ -177,13 +178,6 @@ export function MonitorProvider({ enabled, children }: { enabled: boolean; child
 
 export function useMonitor(): MonitorState {
   return useContext(MonitorContext);
-}
-
-/** The live book with the P&L the user chose to see: today's or from entry. */
-export function useShownMonitor(): MonitorState {
-  const state = useContext(MonitorContext);
-  const [view] = usePnlView();
-  return view === "entry" ? { ...state, data: state.fromEntry } : state;
 }
 
 const formats: Record<string, Intl.NumberFormat> = {

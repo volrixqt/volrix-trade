@@ -54,7 +54,7 @@ export function Amount({
   );
 }
 
-/** Switches the dashboard and the top bar between today's P&L and the P&L from entry. */
+/** Switches every page between the P&L from entry and today's P&L. */
 export function PnlViewButton({ prefix = "" }: { prefix?: string }) {
   const [view, swap] = usePnlView();
   const other = view === "today" ? "the P&L from entry, which includes earlier days" : "today's P&L only";

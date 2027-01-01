@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { legsPath, type LegOut, type LegRow, type MarketGroup, type StrategyOut } from "@/lib/api";
 import { shownCurrency, shownPnl } from "@/lib/display-currency";
 import { accountPnl, holdsOn, legForAccount, openOn } from "@/lib/fills";
-import { useMonitor } from "@/lib/monitor";
+import { PNL_VIEW_SHORT, useMonitor, usePnlView } from "@/lib/monitor";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 import { useSort, type SortColumns } from "@/lib/use-sort";
@@ -258,6 +258,7 @@ function AccountEntries({
   onToggle: (key: string) => void;
 }) {
   const legs = useLiveLegs(view.id) ?? [];
+  const [pnlView] = usePnlView();
   return (
     <ul className="strat-pa" aria-label={`${view.name} per account`}>
       {view.accounts.map((account) => {
@@ -313,7 +314,7 @@ function AccountEntries({
                 {openLegs > 0 ? openLegs : <span className="strat-money-none">—</span>}
               </span>
               <span className="strat-row-pnl">
-                <small className="strat-row-label">Today</small>
+                <small className="strat-row-label">{PNL_VIEW_SHORT[pnlView]}</small>
                 <MtmButton
                   className="mtm-figure"
                   label={`MTM chart of ${view.name} in ${account.label}`}
@@ -351,6 +352,7 @@ function Row({
   selected: boolean;
   onSelect: (id: number) => void;
 }) {
+  const [pnlView] = usePnlView();
   const href = `/strategies/${view.id}`;
   const issue = needsAttention(view);
   const key = String(view.id);
@@ -419,7 +421,7 @@ function Row({
           </span>
         </span>
         <span className="strat-row-pnl" title={split ? "All accounts together" : undefined}>
-          <small className="strat-row-label">Today</small>
+          <small className="strat-row-label">{PNL_VIEW_SHORT[pnlView]}</small>
           <MtmButton
             className="mtm-figure"
             label={`MTM chart of ${view.name}`}
@@ -473,6 +475,7 @@ function Segmented<T extends string>({
 }
 
 export function StrategyList() {
+  const [pnlView] = usePnlView();
   const strategies = useApi<StrategyOut[]>("/strategies");
   usePolling(strategies.reload, POLL_MS);
   const monitor = useMonitor();
@@ -638,7 +641,7 @@ export function StrategyList() {
               </span>
               <span>
                 <SortButton table={table} column="today" plain end>
-                  Today
+                  {PNL_VIEW_SHORT[pnlView]}
                 </SortButton>
               </span>
               <span />
@@ -670,6 +673,7 @@ export function StrategyList() {
 
 function TotalsLine({ views }: { views: StrategyView[] }) {
   const delta = useDeltaView();
+  const [pnlView] = usePnlView();
   const add = (map: Map<string, number>, currency: "INR" | "USD", value: number) => {
     const key = shownCurrency(currency, delta);
     map.set(key, (map.get(key) ?? 0) + (shownPnl(value, currency, delta).value ?? 0));
@@ -702,7 +706,7 @@ function TotalsLine({ views }: { views: StrategyView[] }) {
       <span>{lots(open)} open legs</span>
       {modes.map((item) => (
         <span key={item.mode} className="strat-total" data-mode={item.mode}>
-          {item.mode === "live" ? "Live today" : "Paper today"}
+          {item.mode === "live" ? "Live" : "Paper"} {PNL_VIEW_SHORT[pnlView].toLowerCase()}
           {item.totals.length === 0 ? (
             <span className="strat-money-none"> —</span>
           ) : (

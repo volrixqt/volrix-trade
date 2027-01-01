@@ -214,8 +214,9 @@ CURRENCY = {
 COUNT_FROM = {
     "type": "string",
     "enum": ["today", "entry"],
-    "description": "How positions held since an earlier day count: today (default; each day from the previous close, "
-    "like P&L today on the dashboard) or entry (everything since entry, earlier days too).",
+    "description": "How positions held since an earlier day count: entry (default, like the dashboard; everything since "
+    "entry, earlier days too) or today (each day from the previous close: what that day alone made). Say which one "
+    "you give.",
 }
 DAY_ACTION = {"type": "string", "enum": ["run", "skip", "clear"]}
 NOTE = {"type": "string", "maxLength": 200}
@@ -793,8 +794,8 @@ TOOLS = [
     Tool(
         "get_pnl_today",
         "P&L by day",
-        "One day's P&L (default the latest day with data) in total, per strategy and per account: close, booked, "
-        "open, high and low.",
+        "The P&L on one day (default the latest day with data) in total, per strategy and per account: close, booked, "
+        "open, high and low. From entry unless count_from is today.",
         "GET",
         lambda a: "/api/pnl/today",
         {"mode": MODE, "currency": CURRENCY, "date": DATE, "count_from": COUNT_FROM},
@@ -803,7 +804,7 @@ TOOLS = [
                 "mode": a.get("mode"),
                 "currency": a.get("currency"),
                 "date": a.get("date"),
-                "count_from": a.get("count_from") or "today",
+                "count_from": a.get("count_from") or "entry",
             }
         ),
         read_only=True,
@@ -845,7 +846,7 @@ TOOLS = [
                 "to": a.get("to"),
                 "days": a.get("days"),
                 "run_id": a.get("run_id"),
-                "count_from": a.get("count_from") or "today",
+                "count_from": a.get("count_from") or "entry",
             }
         ),
         read_only=True,

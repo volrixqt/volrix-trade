@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { ApiError, strategiesApi, strategyPath, type RunOut, type StrategyDetail, type StrategyOut } from "@/lib/api";
 import { formatIstFull, formatIstMoment } from "@/lib/format";
-import { useMonitor } from "@/lib/monitor";
+import { PNL_VIEW_SHORT, useMonitor, usePnlView } from "@/lib/monitor";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 import { useSort, type SortColumns } from "@/lib/use-sort";
@@ -82,6 +82,7 @@ function AutorunSwitch({ strategy, onChanged }: { strategy: StrategyOut; onChang
 }
 
 function Hero({ strategy, view, onChanged }: { strategy: StrategyOut; view: StrategyView; onChanged: () => void }) {
+  const [pnlView] = usePnlView();
   const active = isActive(view);
   const plan = runPlanOf(strategy);
   const planned = Boolean(plan && strategy.next_session);
@@ -125,7 +126,7 @@ function Hero({ strategy, view, onChanged }: { strategy: StrategyOut; view: Stra
         </div>
         <dl className="sd-numbers">
           <div className="sd-number-main">
-            <dt>Today</dt>
+            <dt>{PNL_VIEW_SHORT[pnlView]}</dt>
             <dd>
               <MtmButton
                 className="mtm-figure"

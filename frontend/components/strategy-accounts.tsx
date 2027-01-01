@@ -13,7 +13,7 @@ import {
   type StrategyLink,
 } from "@/lib/api";
 import type { Currency } from "@/lib/format";
-import { useMonitor } from "@/lib/monitor";
+import { PNL_VIEW_SHORT, useMonitor, usePnlView } from "@/lib/monitor";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 import { useSort, type SortColumns } from "@/lib/use-sort";
@@ -205,6 +205,7 @@ export function StrategyAccounts({
   const controls = useApi<StrategyControls>(`${base}/accounts`);
   usePolling(controls.reload, 5_000);
   const monitor = useMonitor();
+  const [pnlView] = usePnlView();
   const [note, setNote] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -347,7 +348,7 @@ export function StrategyAccounts({
               New entries
             </SortHeader>
             <SortHeader table={table} column="lots" as="span" end>Open lots</SortHeader>
-            <SortHeader table={table} column="today" as="span" end>Today</SortHeader>
+            <SortHeader table={table} column="today" as="span" end>{PNL_VIEW_SHORT[pnlView]}</SortHeader>
             <span role="columnheader" />
           </div>
 

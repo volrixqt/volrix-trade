@@ -20,10 +20,11 @@
   closed until you open it with its hours in the market calendar. An update tells you about it a week ahead.
 - Changing NSE cash for a day in the market calendar now changes BSE cash too. On a holiday or weekend you opened, SENSEX
   and other BSE indices got no prices, because BSE cash stayed closed.
-- "P&L today" on the dashboard, in the top bar and on the strategy pages now counts a position held since an earlier day
-  from the previous close. It counted from entry, so it included what the position made or lost on earlier days, and it
-  left the position out once it closed. The MTM chart did the same. Click **P&L today** on the dashboard, or use the
-  switch in the chart, to see the P&L from entry. An AI assistant gets today's P&L the same way and can ask for either.
+- The dashboard, the top bar, the strategy pages and the MTM chart can now show today's P&L as well as the P&L from
+  entry. What they called "P&L today" counted a position held since an earlier day from entry, and left it out once it
+  closed. They still open on that figure, now called **P&L from entry**, and it keeps a position that closed today.
+  Click it, or use the switch in the chart, to see **P&L today**, which counts such a position from the previous close.
+  An AI assistant also gets the P&L from entry and can ask for today's.
 
 ## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
 

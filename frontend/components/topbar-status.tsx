@@ -12,8 +12,8 @@ import {
   formatMoney,
   moneyEntries,
   shownMoney,
+  useMonitor,
   usePnlView,
-  useShownMonitor,
 } from "@/lib/monitor";
 import { usePolling } from "@/lib/use-polling";
 
@@ -286,7 +286,7 @@ function activityNote(accountId: number, strategies: MonitorStrategy[]): string 
 }
 
 export function PositionsStatus() {
-  const { data, streaming, updatedAt, refresh } = useShownMonitor();
+  const { data, streaming, updatedAt, refresh } = useMonitor();
   const [pnlView] = usePnlView();
   usePolling(() => {
     if (updatedAt === null || Date.now() - updatedAt > 5000) refresh();
