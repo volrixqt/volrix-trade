@@ -26,9 +26,7 @@
 
 ## Install
 
-You need [Docker](https://docs.docker.com/get-docker/) (Engine 26+ with Compose 2.24+).
-
-**One command** (macOS and Linux also need Python 3.9+):
+**One command.** On macOS and Windows, install [Docker Desktop](https://docs.docker.com/get-docker/) first. On Linux, it sets up Docker for you:
 
 ```sh
 # macOS / Linux
@@ -42,7 +40,7 @@ irm https://volrix.trade/install.ps1 | iex
 
 This installs the latest signed release and turns on one-click updates inside the app. You can [read the scripts first](https://volrix.trade/install/).
 
-**Or from source:**
+**Or from source**, with [Docker](https://docs.docker.com/get-docker/) (Engine 26+ with Compose 2.24+), Git and OpenSSL already installed:
 
 ```sh
 git clone https://github.com/volrixqt/volrix-trade.git
