@@ -4330,9 +4330,39 @@ h1 .mode-badge {
 }
 
 .limit-pnl {
+  display: grid;
+  justify-items: end;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--muted);
+  font: inherit;
   font-size: 0.9rem;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.limit-pnl:hover {
+  color: var(--ink);
+}
+
+.limit-pnl svg {
+  margin-left: 0.35rem;
+  vertical-align: -0.1em;
+}
+
+.limit-pnl small {
+  font-size: 0.75rem;
+}
+
+.limit-moved {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.limit-moved .connect-grid {
+  width: 100%;
 }
 
 .limit-pnl strong {

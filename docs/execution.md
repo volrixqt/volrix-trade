@@ -29,7 +29,7 @@ Amounts are in rupees. For Delta Exchange they follow **Settings → General →
 
 ### Move the stop or target during the day
 
-Open **Move for today only** and type the P&L at which the account should close, with a minus sign for a loss:
+Under **Move for today only**, type the P&L at which the account should close, with a minus sign for a loss:
 
 | You want to | Type in | Value |
 | --- | --- | --- |
@@ -55,6 +55,10 @@ Positions opened today count from their entry. For **Positions from earlier days
 | **From entry** | Everything since the position was opened | ₹11,000 loss |
 
 With a max loss of ₹10,000, only **From entry** would close the account in this example. With **Today's move only**, a slow loss over several days may never reach the limit, so give a positional strategy its own stop.
+
+To see the other figure, click the P&L at the top of the card. It switches between today's P&L and the P&L from entry, and says which one the limits don't use. This only changes what you see.
+
+You can change this setting during the day. It applies as soon as you save, to the whole day's P&L and not just to what happens next. Nothing is closed or restarted by the change itself: if the new figure is already past a limit, Volrix refuses to save it. A stop or target you moved for today stays, and is compared with the new figure. If a limit already stopped the account, it stays stopped until you resume it.
 
 If Volrix can't find a previous close, it counts from the first price it had for that contract today. The account's page tells you when it does this.
 

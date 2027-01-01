@@ -8,6 +8,7 @@ import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 
 import { InfoTip, Segmented } from "./compact-ui";
+import { SwapIcon } from "./icons";
 import { TextField } from "./text-field";
 import { Button, Card, Notice, Skeleton } from "./ui";
 
@@ -25,11 +26,6 @@ const LABELS: Record<Amount, string> = {
   max_profit: "Max target",
   today_stop: "Stop if P&L falls to",
   today_target: "Close if P&L rises to",
-};
-
-const MOVED_TIPS: Record<(typeof MOVED)[number], string> = {
-  today_stop: "Replaces the max loss until tomorrow. Use a minus sign for a loss: -3000 stops at that loss, 5000 protects that profit.",
-  today_target: "Replaces the max target until tomorrow. Use a minus sign for a loss: 25000 takes that profit, -2000 gets out once the loss is back to that.",
 };
 
 function hitName(hit: LimitHit) {
@@ -53,8 +49,8 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<"save" | "resume" | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  // Null until the user folds or unfolds it: then it's open only when something is moved.
-  const [moving, setMoving] = useState<boolean | null>(null);
+  // Which P&L the user asked to see. Null shows the one the limits use.
+  const [viewed, setViewed] = useState<CountFrom | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   usePolling(limits.reload, POLL_MS);
 
@@ -71,7 +67,8 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   const changed =
     AMOUNTS.some((name) => parsed(values[name]) !== (data?.[name] ?? null)) ||
     values.count_from !== saved.count_from;
-  const counted = values.count_from === "entry" ? data?.pnl_entry : data?.pnl_today;
+  const view = viewed ?? values.count_from;
+  const counted = view === "entry" ? data?.pnl_entry : data?.pnl_today;
   const money = (value: number, currency: string) => formatMoney(String(value), currency);
   const symbol = values.currency === "USD" ? "$" : "₹";
 
@@ -82,11 +79,6 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
     const amount = money(Math.abs(value), values.currency);
     if (stop) return value < 0 ? `Closes at a loss of ${amount}.` : `Closes if the profit falls back to ${amount}.`;
     return value > 0 ? `Closes at a profit of ${amount}.` : `Closes if the loss recovers to ${amount}.`;
-  }
-
-  function showErrors(wrong: Record<string, string>) {
-    setErrors(wrong);
-    if (MOVED.some((name) => wrong[name])) setMoving(true);
   }
 
   async function run(kind: "save" | "resume") {
@@ -105,7 +97,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
         if (value !== null && !Number.isFinite(value)) wrong[name] = "Enter a P&L, like -5000 or 5000, or leave it empty.";
       }
       if (Object.keys(wrong).length > 0) {
-        showErrors(wrong);
+        setErrors(wrong);
         return;
       }
     }
@@ -126,7 +118,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
       });
       onChange();
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) showErrors(error.fields);
+      if (error instanceof ApiError && Object.keys(error.fields).length > 0) setErrors(error.fields);
       else setMessage({ tone: "danger", text: toApiError(error).message });
     } finally {
       setBusy(null);
@@ -153,9 +145,19 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
       }
       actions={
         data && (
-          <span className="limit-pnl">
-            P&amp;L now <strong className="mono">{counted == null ? "—" : money(counted, data.currency)}</strong>
-          </span>
+          <button
+            type="button"
+            className="limit-pnl"
+            title={view === "entry" ? "Show today's P&L" : "Show the P&L from entry"}
+            onClick={() => setViewed(view === "entry" ? "today" : "entry")}
+          >
+            <span>
+              {view === "entry" ? "P&L from entry" : "P&L today"}{" "}
+              <strong className="mono">{counted == null ? "—" : money(counted, data.currency)}</strong>
+              <SwapIcon size={13} />
+            </span>
+            {view !== values.count_from && <small>Not used by the limits</small>}
+          </button>
         )
       }
     >
@@ -222,22 +224,26 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
               label="Positions from earlier days"
               value={values.count_from}
               options={COUNTS}
-              onChange={(count_from) => setDraft({ ...values, count_from })}
+              onChange={(count_from) => {
+                setViewed(null);
+                setDraft({ ...values, count_from });
+              }}
             />
           </div>
-          <details
-            className="connect-how"
-            open={moving ?? MOVED.some((name) => data[name] !== null)}
-            onToggle={(event) => setMoving(event.currentTarget.open)}
-          >
-            <summary>Move for today only</summary>
+          <div className="limit-moved" role="group" aria-labelledby="limit-move-label">
+            <span className="field-label">
+              <span id="limit-move-label">Move for today only</span>
+              <InfoTip label="About moving the limits for today">
+                Replaces the max loss or target until tomorrow. Type the P&amp;L itself: 5000 protects that profit,
+                -3000 stops at that loss.
+              </InfoTip>
+            </span>
             <div className="connect-grid">
               {MOVED.map((name) => (
                 <TextField
                   key={name}
                   id={`limit-${name}`}
                   label={`${LABELS[name]} (${symbol})`}
-                  tip={MOVED_TIPS[name]}
                   placeholder="Not moved"
                   value={values[name]}
                   onChange={(event) => setDraft({ ...values, [name]: event.target.value })}
@@ -246,7 +252,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
                 />
               ))}
             </div>
-          </details>
+          </div>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <div className="button-row">
             <Button
