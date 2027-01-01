@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Account, type AccountFunds, type LegRow, type MonitorIssue, type MonitorSummary } from "@/lib/api";
 import { holdsOn, legForAccount, openOn } from "@/lib/fills";
 import { formatTime } from "@/lib/format";
-import { useMonitor } from "@/lib/monitor";
+import { useShownMonitor } from "@/lib/monitor";
 import { useApi } from "@/lib/use-api";
 import { usePolling } from "@/lib/use-polling";
 
@@ -395,7 +395,7 @@ function Result({ outcome, onClose }: { outcome: Outcome; onClose: () => void })
 }
 
 export function Overview() {
-  const { data, streaming, error, updatedAt, refresh } = useMonitor();
+  const { data, streaming, error, updatedAt, refresh } = useShownMonitor();
   const funds = useApi<AccountFunds[]>("/funds");
   const brokerAccounts = useApi<Account[]>("/accounts");
   const [ask, setAsk] = useState<ConfirmSpec | null>(null);

@@ -36,6 +36,26 @@
   color: var(--muted);
 }
 
+.pnl-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pnl-view:hover {
+  color: var(--ink);
+}
+
 .db-num {
   font-variant-numeric: tabular-nums;
   text-align: right;

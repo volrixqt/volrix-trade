@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
+from datetime import time as clock
 from typing import Any
 
 from fastapi import Request
@@ -20,6 +22,7 @@ from ..strategies import spec as spec_module
 from ..strategies.spec import kind_mode, strategy_kind
 from ..strategies.strategy_schedule_plan import strategy_market, strategy_segment, strategy_symbol
 from ..trading.orders import UNCONFIRMED
+from .day_pnl import Starts, day_starts, today_amounts
 
 STREAM_CACHE_SECONDS = 5.0
 STALE_TICK_SECONDS = 30.0
@@ -36,7 +39,22 @@ def _number(value: Any) -> float | None:
 
 
 def money() -> dict[str, Any]:
+    """P&L from entry, and under "day" the part of it made today."""
+    return {"open": 0.0, "booked": 0.0, "total": 0.0, "stale": False, "day": _amounts()}
+
+
+def _amounts() -> dict[str, Any]:
     return {"open": 0.0, "booked": 0.0, "total": 0.0, "stale": False}
+
+
+def add_line(target: dict[str, Any], line: dict[str, Any]) -> None:
+    add_money(target, line["open"], line["booked"])
+    add_money(target["day"], line["day_open"], line["day_booked"])
+
+
+def add_all(target: dict[str, Any], item: dict[str, Any]) -> None:
+    for into, found in ((target, item), (target["day"], item["day"])):
+        add_money(into, None if found["stale"] else found["open"], found["booked"])
 
 
 def add_money(target: dict[str, Any], open_value: float | None, booked: float) -> None:
@@ -52,16 +70,20 @@ def rounded(values: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     out = {}
     for currency, item in values.items():
         digits = pnl.DIGITS.get(currency, 2)
-        out[currency] = {
-            "open": round(item["open"], digits),
-            "booked": round(item["booked"], digits),
-            "total": round(item["total"], digits),
-            "stale": item["stale"],
-        }
+        out[currency] = {**_rounded(item, digits), "day": _rounded(item["day"], digits)}
     return out
 
 
-def account_lines(leg: dict[str, Any]):
+def _rounded(item: dict[str, Any], digits: int) -> dict[str, Any]:
+    return {
+        "open": round(item["open"], digits),
+        "booked": round(item["booked"], digits),
+        "total": round(item["total"], digits),
+        "stale": item["stale"],
+    }
+
+
+def account_lines(leg: dict[str, Any], starts: Starts, today: str):
     currency = leg.get("currency") or "INR"
     digits = pnl.DIGITS.get(currency, 2)
     for account in leg.get("accounts") or []:
@@ -73,12 +95,15 @@ def account_lines(leg: dict[str, Any]):
         exited = _number(account.get("exited")) or 0.0
         held = max(0.0, entered - exited)
         booked = pnl.account_booked(leg.get("side"), account, leg.get("lot_size"), digits)
-        open_value = account.get("open_pnl") if held > 0 else 0.0
+        open_value = _number(account.get("open_pnl")) if held > 0 else 0.0
+        day_open, day_booked = today_amounts(leg, account, starts, today, held, open_value, booked)
         yield {
             "account_id": account_id,
             "held": held,
-            "open": _number(open_value) if held > 0 else 0.0,
+            "open": open_value,
             "booked": booked,
+            "day_open": day_open,
+            "day_booked": day_booked,
             "error": account.get("error"),
             "exit_failed": bool(account.get("exit_failed")),
             "currency": currency,
@@ -257,10 +282,11 @@ async def build(request: Request, db) -> dict[str, Any]:
     strategies = list(await queries.strategies_by_name(db))
     links = await strategies_read._links(db, [s.id for s in strategies])
     accounts = await strategies_read._broker_accounts(db)
-    rows = list(await queries.legs_of_day_or_open(db, today))
+    rows = list(await queries.legs_of_day_or_open(db, today, datetime.combine(today, clock(0), tzinfo=IST)))
     legs = await strategies_legs.leg_outs(request, db, [row.snapshot for row in rows])
     open_orders = list(await queries.open_orders(db))
     await db.commit()
+    starts = await day_starts(request.app, legs, today.isoformat())
 
     by_strategy: dict[str, list[dict[str, Any]]] = {}
     for leg in legs:
@@ -304,17 +330,17 @@ async def build(request: Request, db) -> dict[str, Any]:
         attention = [leg for leg in strategy_legs if leg.get("attention") and not leg.get("final")]
         strategy_money: dict[str, dict[str, Any]] = {}
         for leg in strategy_legs:
-            for line in account_lines(leg):
+            for line in account_lines(leg, starts, today.isoformat()):
                 currency = line["currency"]
                 slot = per_account.setdefault(
                     line["account_id"], {"money": {}, "held": 0.0, "legs": 0, "errors": []}
                 )
-                add_money(slot["money"].setdefault(currency, money()), line["open"], line["booked"])
+                add_line(slot["money"].setdefault(currency, money()), line)
                 slot["held"] += line["held"]
                 slot["legs"] += int(line["held"] > 0)
                 if line["error"] and (line["held"] > 0 or line["exit_failed"]):
                     slot["errors"].append(f"{leg.get('symbol') or leg.get('instrument')}: {line['error']}")
-                add_money(strategy_money.setdefault(currency, money()), line["open"], line["booked"])
+                add_line(strategy_money.setdefault(currency, money()), line)
         link_rows = {link.account_id: link for link in links.get(strategy.id, [])}
         shown_ids = list(link_rows)
         for account_id in per_account:
@@ -326,17 +352,8 @@ async def build(request: Request, db) -> dict[str, Any]:
             slot = per_account.get(account_id, {"money": {}, "held": 0.0, "legs": 0, "errors": []})
             target = book(account_id)
             for currency, item in slot["money"].items():
-                add_money(
-                    target["money"].setdefault(currency, money()),
-                    item["open"] if not item["stale"] else None,
-                    item["booked"],
-                )
-                bucket = totals[target["mode"]]
-                add_money(
-                    bucket.setdefault(currency, money()),
-                    item["open"] if not item["stale"] else None,
-                    item["booked"],
-                )
+                add_all(target["money"].setdefault(currency, money()), item)
+                add_all(totals[target["mode"]].setdefault(currency, money()), item)
             target["open_legs"] += slot["legs"]
             enabled = bool(link and link.enabled)
             trading = running and enabled

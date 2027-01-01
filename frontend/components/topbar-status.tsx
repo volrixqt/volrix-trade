@@ -6,10 +6,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { api, type Account, type AccountFunds, type MoneyByCurrency, type MonitorStrategy } from "@/lib/api";
 import { mergedMoney } from "@/lib/display-currency";
 import { pnlClass } from "@/lib/format";
-import { formatCompactMoney, formatMoney, moneyEntries, shownMoney, useMonitor } from "@/lib/monitor";
+import {
+  PNL_VIEW_NAMES,
+  formatCompactMoney,
+  formatMoney,
+  moneyEntries,
+  shownMoney,
+  usePnlView,
+  useShownMonitor,
+} from "@/lib/monitor";
 import { usePolling } from "@/lib/use-polling";
 
 import { BrokerMark } from "./broker-mark";
+import { PnlViewButton } from "./dashboard-kit";
 import { convertedRate, hasFunds, rateText, staleFunds, useDeltaView, useShownFunds } from "./funds";
 import { AccountsIcon, PositionsIcon, WalletIcon } from "./icons";
 import { activeOn, activityOf } from "./strategy-status";
@@ -53,6 +62,7 @@ function Panel({
   value,
   tone,
   title,
+  heading,
   footer,
   children,
 }: {
@@ -61,6 +71,8 @@ function Panel({
   value: ReactNode;
   tone?: "ok" | "warn" | "up" | "down";
   title: string;
+  /** Shown instead of the title. */
+  heading?: ReactNode;
   footer: ReactNode;
   children: ReactNode;
 }) {
@@ -100,7 +112,7 @@ function Panel({
       </button>
       {open && (
         <div className="tb-panel" role="dialog" aria-label={title}>
-          <div className="tb-panel-head">{title}</div>
+          <div className="tb-panel-head">{heading ?? title}</div>
           <div className="tb-panel-body">{children}</div>
           <div className="tb-panel-foot" onClick={() => setOpen(false)}>
             {footer}
@@ -274,7 +286,8 @@ function activityNote(accountId: number, strategies: MonitorStrategy[]): string 
 }
 
 export function PositionsStatus() {
-  const { data, streaming, updatedAt, refresh } = useMonitor();
+  const { data, streaming, updatedAt, refresh } = useShownMonitor();
+  const [pnlView] = usePnlView();
   usePolling(() => {
     if (updatedAt === null || Date.now() - updatedAt > 5000) refresh();
   }, 2500);
@@ -290,7 +303,7 @@ export function PositionsStatus() {
     : formatMoney(0, "INR");
   return (
     <Panel
-      label={`Live P&L today ${text}`}
+      label={`Live ${PNL_VIEW_NAMES[pnlView]} ${text}`}
       icon={<PositionsIcon />}
       value={
         <span className="tb-pnl">
@@ -309,7 +322,8 @@ export function PositionsStatus() {
           )}
         </span>
       }
-      title="Live P&L today"
+      title={`Live ${PNL_VIEW_NAMES[pnlView]}`}
+      heading={<PnlViewButton prefix="Live " />}
       footer={<Link href="/">Open dashboard →</Link>}
     >
       <div className="tb-totals">

@@ -20,6 +20,9 @@
   closed until you open it with its hours in the market calendar. An update tells you about it a week ahead.
 - Changing NSE cash for a day in the market calendar now changes BSE cash too. On a holiday or weekend you opened, SENSEX
   and other BSE indices got no prices, because BSE cash stayed closed.
+- "P&L today" on the dashboard, in the top bar and on the strategy pages now counts a position held since an earlier day
+  from the previous close. It counted from entry, so it included what the position made or lost on earlier days, and it
+  left the position out once it closed. Click **P&L today** on the dashboard to switch to the P&L from entry.
 
 ## [0.1.3](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.3) - 2026-12-31
 

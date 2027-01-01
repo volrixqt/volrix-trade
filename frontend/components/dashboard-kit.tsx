@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { toApiError, type ExitResult, type LegList, type LegOut, type Money, type MoneyByCurrency } from "@/lib/api";
 import { mergedMoney } from "@/lib/display-currency";
-import { formatMoney, moneyEntries, shownMoney, tone } from "@/lib/monitor";
+import { PNL_VIEW_NAMES, formatMoney, moneyEntries, shownMoney, tone, usePnlView } from "@/lib/monitor";
 import { useApi } from "@/lib/use-api";
 
 import { useDeltaView } from "./funds";
+import { SwapIcon } from "./icons";
 
 export function useNow(every = 1000): number {
   const [now, setNow] = useState(() => Date.now());
@@ -50,6 +51,19 @@ export function Amount({
       {formatMoney(value, currency)}
       {stale && <span className="db-stale" title="Some prices are stale" aria-label="stale" />}
     </span>
+  );
+}
+
+/** Switches the dashboard and the top bar between today's P&L and the P&L from entry. */
+export function PnlViewButton({ prefix = "" }: { prefix?: string }) {
+  const [view, swap] = usePnlView();
+  const other = view === "today" ? "the P&L from entry, which includes earlier days" : "today's P&L only";
+  return (
+    <button type="button" className="pnl-view db-muted" title={`Show ${other}`} onClick={swap}>
+      {prefix}
+      {PNL_VIEW_NAMES[view]}
+      <SwapIcon size={12} />
+    </button>
   );
 }
 

@@ -118,21 +118,30 @@ class DayPnlMixin:
                 opening -= account.flat
         return max(opening, 0), bought, sold
 
-    def _leg_account_day_pnl(self, leg: Leg, account: LegAccount, now: int) -> float | None:
+    def _day_start_price(self, leg: Leg, account: LegAccount, now: int) -> float | None:
+        """What today's P&L counts the account's lots from: the previous close, averaged with today's entries."""
         opening, bought, sold = self._fills(leg, account, self._today(now))
-        cost = sum(lots * price for lots, price in bought)
         lots_in = opening + sum(lots for lots, _ in bought)
         if not lots_in:
-            return 0.0
-        if opening and not account.held and not sold:
-            return 0.0
+            return None
+        cost = sum(lots * price for lots, price in bought)
         if opening:
             spare = sold[0][1] if sold and not account.held else None
             close = self._previous_close(leg.instrument, now, spare)
             if close is None:
                 return None
             cost += opening * close
-        start = cost / lots_in
+        return cost / lots_in
+
+    def _leg_account_day_pnl(self, leg: Leg, account: LegAccount, now: int) -> float | None:
+        opening, bought, sold = self._fills(leg, account, self._today(now))
+        if not opening and not bought:
+            return 0.0
+        if opening and not account.held and not sold:
+            return 0.0
+        start = self._day_start_price(leg, account, now)
+        if start is None:
+            return None
         total = sum(lots * (price - start) for lots, price in sold)
         if account.held:
             price = self._mark(leg.instrument)
@@ -171,6 +180,31 @@ class DayPnlMixin:
             if account is not None and self._counts_today(leg, account, limit.offset_day):
                 total += (self._leg_account_day_pnl(leg, account, now) or 0.0) * limit.factor(leg.currency)
         return total
+
+    def _before_today(self, leg: Leg, account: LegAccount, now: int) -> dict[str, float | None] | None:
+        """How much of the account's P&L from entry was made before today, and what today's counts from. None if
+        nothing filled before today. The amount doesn't depend on the current price, so any price gives it."""
+        day = self._today(now)
+        if all(self._filled_today(o.updated_at, ms_of(o.sent_at), day) for o in account.orders if o.filled):
+            return None
+        start = self._day_start_price(leg, account, now)
+        self.mark_over = {leg.instrument: start or account.entry_avg or leg.entry_price or 0.0}
+        try:
+            entry, today = self._leg_account_pnl(leg, account), self._leg_account_day_pnl(leg, account, now)
+        finally:
+            self.mark_over = {}
+        return {"start": start, "before": None if entry is None or today is None else round(entry - today, 8)}
+
+    def _op_day_starts(self, request: dict[str, Any]) -> dict[str, Any]:
+        now = self.clock()
+        self._roll_closes(now)
+        self._note_marks(now)
+        found: dict[str, dict[str, Any]] = {}
+        for leg in self.legs.values():
+            for account in leg.accounts:
+                if account.entered and (item := self._before_today(leg, account, now)) is not None:
+                    found.setdefault(leg.uid, {})[str(account.account_id)] = item
+        return {"ok": True, "day": self._today(now), "legs": found}
 
     def _op_limits_closes(self, request: dict[str, Any]) -> dict[str, Any]:
         closes = request.get("closes")

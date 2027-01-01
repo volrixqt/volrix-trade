@@ -14,6 +14,7 @@ import {
   type MoneyByCurrency,
 } from "@/lib/api";
 import { openOn } from "@/lib/fills";
+import { PNL_VIEW_NAMES, usePnlView } from "@/lib/monitor";
 import { useSort, type SortColumns } from "@/lib/use-sort";
 
 import {
@@ -807,6 +808,7 @@ export function Strategies({
   const [all, setAll] = useState(false);
   const [expanded, toggle] = useExpanded();
   const table = useSort("dashboard-strategies", STRATEGY_COLUMNS);
+  const [view] = usePnlView();
   const active = (strategy: MonitorStrategy) =>
     strategy.running || strategy.open_legs > 0 || strategy.state === "crashed" || strategy.attention > 0;
   const scoped = strategies
@@ -859,7 +861,7 @@ export function Strategies({
                     Open legs
                   </SortHeader>
                   <SortHeader table={table} column="pnl" className="db-num" end>
-                    P&amp;L today
+                    {PNL_VIEW_NAMES[view]}
                   </SortHeader>
                   <th aria-label="Actions" />
                 </tr>

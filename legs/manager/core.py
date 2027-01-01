@@ -151,6 +151,7 @@ class LegManager(
             "stops": self._op_stops,
             "account_stop": self._op_account_stop,
             "stop_account": self._op_stop_account,
+            "day_starts": self._op_day_starts,
             "limits_sync": self._op_limits_sync,
             "limits_status": self._op_limits_status,
             "limits_closes": self._op_limits_closes,

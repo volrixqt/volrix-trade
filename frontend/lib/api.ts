@@ -2470,7 +2470,9 @@ export type AccountReconcile = {
 };
 
 export type Currency = "INR" | "USD";
-export type Money = { open: number; booked: number; total: number; stale: boolean };
+type Amounts = { open: number; booked: number; total: number; stale: boolean };
+/** P&L from entry. `day` is the part of it made today, which differs for positions held since an earlier day. */
+export type Money = Amounts & { day?: Amounts };
 export type MoneyByCurrency = Partial<Record<Currency, Money>>;
 export type MarketGroup = "indices" | "stocks" | "mcx" | "delta";
 

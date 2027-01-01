@@ -56,7 +56,7 @@ Positions opened today count from their entry. For **Positions from earlier days
 
 With a max loss of ₹10,000, only **From entry** would close the account in this example. With **Today's move only**, a slow loss over several days may never reach the limit, so give a positional strategy its own stop.
 
-To see the other figure, click the P&L at the top of the card. It switches between today's P&L and the P&L from entry, and says which one the limits don't use. This only changes what you see.
+To see the other figure, click the P&L at the top of the card. It switches between today's P&L and the P&L from entry, and says which one the limits don't use. This only changes what you see. The dashboard's **P&L today** counts the same way and switches the same way. The prices and P&L of a single leg are always from its entry.
 
 You can change this setting during the day. It applies as soon as you save, to the whole day's P&L and not just to what happens next. Nothing is closed or restarted by the change itself: if the new figure is already past a limit, Volrix refuses to save it. A stop or target you moved for today stays, and is compared with the new figure. If a limit already stopped the account, it stays stopped until you resume it.
 

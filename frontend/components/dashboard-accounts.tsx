@@ -27,6 +27,7 @@ import {
   ExitPreview,
   exitOutcome,
   MoneyList,
+  PnlViewButton,
   plural,
   type ConfirmSpec,
   type ExitReply,
@@ -519,7 +520,7 @@ function TotalCard({
           >
             All live accounts
           </button>
-          <span className="db-muted">P&amp;L today</span>
+          <PnlViewButton />
         </span>
         <span className="db-live-tag">Live</span>
       </header>

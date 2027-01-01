@@ -330,7 +330,8 @@ TOOLS = [
     Tool(
         "get_overview",
         "Live overview",
-        "Every account's and strategy's open, booked and total P&L by currency (live and paper apart), "
+        "Every account's and strategy's open, booked and total P&L from entry by currency (live and paper apart), "
+        "with day as the part made today, "
         "each strategy's accounts and multipliers, today's legs in compact form, and the problems that need "
         "action now: among them no_price (an open leg's instrument has had no tick for 30 s while its market is "
         "open, so its stop and target checks are paused) and position_mismatch (the broker's net differs from "
