@@ -43,6 +43,12 @@ stopped account their entries are refused and logged.
 The P&L counts open and booked profit of every strategy on the account, before charges. Orders placed
 by hand aren't counted or closed. Exits fill at market, so the final P&L can pass the limit.
 
+The leg handler checks the P&L about four times a second, on the server, with the latest price it has
+received. It acts once the P&L has stayed past the limit for one second, so a single wrong price
+doesn't close the account; if the P&L comes back sooner, the second starts again at the next crossing.
+If live prices stop, it keeps checking with the last ones, so the limit can't react until prices
+return. When an open position has no price at all, the limits aren't checked and `pnl` is null.
+
 `count_from` decides how a position held since an earlier day counts:
 
 - `today` (the default): only today's move, from the previous day's close. A slow loss over several
