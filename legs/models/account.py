@@ -35,6 +35,7 @@ class LegAccount:
     flat_lots: int = 0
     flat_price: float | None = None
     flat_at: str | None = None
+    flat_mark: float | None = None
     entry_tries: int = 0
     exit_tries: int = 0
     stopped: bool = False
@@ -45,6 +46,12 @@ class LegAccount:
     exit_due_ms: int | None = None
     broker_mismatch: dict[str, Any] | None = None
     levels: dict[str, Any] | None = None
+    # Set to the limit's hit while the account is stopped: the limit closed this, its one exit failed, the user
+    # took over by hand. limit_wait says what the exit still waits for.
+    limit_exit: str | None = None
+    limit_failed: str | None = None
+    hand_exit: str | None = None
+    limit_wait: str | None = None
 
     @property
     def level_out(self) -> bool:
@@ -178,6 +185,7 @@ class LegAccount:
             "flat_lots": self.flat_lots,
             "flat_price": self.flat_price,
             "flat_at": self.flat_at,
+            "flat_mark": self.flat_mark,
             "entry_tries": self.entry_tries,
             "exit_tries": self.exit_tries,
             "stop_state": self.stop_state(stops_on, done),
@@ -189,6 +197,10 @@ class LegAccount:
             "exit_due_ms": self.exit_due_ms,
             "broker_mismatch": copy.deepcopy(self.broker_mismatch),
             "levels": copy.deepcopy(self.levels),
+            "limit_exit": self.limit_exit,
+            "limit_failed": self.limit_failed,
+            "hand_exit": self.hand_exit,
+            "limit_wait": self.limit_wait,
         }
 
     @classmethod
@@ -207,6 +219,7 @@ class LegAccount:
             flat_lots=int(data.get("flat_lots") or 0),
             flat_price=as_float(data.get("flat_price")),
             flat_at=data.get("flat_at"),
+            flat_mark=as_float(data.get("flat_mark")),
             entry_tries=int(data.get("entry_tries") or 0),
             exit_tries=int(data.get("exit_tries") or 0),
             stopped=bool(data.get("stopped")),
@@ -219,4 +232,8 @@ class LegAccount:
             if isinstance(data.get("broker_mismatch"), dict)
             else None,
             levels=copy.deepcopy(data["levels"]) if isinstance(data.get("levels"), dict) else None,
+            limit_exit=data.get("limit_exit") or None,
+            limit_failed=data.get("limit_failed") or None,
+            hand_exit=data.get("hand_exit") or None,
+            limit_wait=data.get("limit_wait") or None,
         )

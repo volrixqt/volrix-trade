@@ -86,6 +86,7 @@ class RequestsMixin:
             log.warning("Ignored a malformed market calendar")
             return False
         self.calendar_loaded = True
+        self.manager.calendar_ready = True
         return True
 
     async def keep_calendar(self, stop: asyncio.Event) -> None:

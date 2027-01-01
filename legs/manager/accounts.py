@@ -156,14 +156,16 @@ class AccountsMixin:
             if entered and all(a.stopped for a in entered):
                 self._stop_close(leg)
                 return
+            if account is not None and self._closed_by_limit(account):
+                remark = "Closed because the account hit its max loss or target"
+                self._exit(leg, reason="squareoff", remark=remark, lead=remark)
+                return
             if any(a.stopped for a in leg.accounts):
                 remark = "Every account was closed by its stop order or by hand"
             elif any(a.taken_over for a in leg.accounts):
                 remark = "Every account was closed by an exit order taken over from the engine"
-            elif any(self._halted(a.account_id) for a in leg.accounts):
-                remark = "Closed because the account hit its max loss or target"
-                self._exit(leg, reason="squareoff", remark=remark, lead=remark)
-                return
+            elif any(self._closed_by_limit(a) for a in leg.accounts):
+                remark = "The last account was closed by hand; its max loss or target had closed another"
             else:
                 remark = "Every account was closed by hand"
             self._exit(leg, reason="manual", remark=remark, lead=remark)
@@ -173,6 +175,7 @@ class AccountsMixin:
         account = self._account(leg, request)
         if account.held == 0 and not account.busy:
             raise LegError(f"{self._who(account)} holds nothing in {leg.label}.")
+        self._by_hand(account)
         self._account_exit(leg, account, f"{self._who(account)}: exit requested by hand")
         return {"ok": True, "leg": leg}
 
@@ -242,6 +245,7 @@ class AccountsMixin:
             price = risk.number(request.get("price"))
             if price is None or price <= 0:
                 raise LegError("The price must be a positive number.")
+        self._by_hand(account)
         for order in account.orders:
             self._cancel(leg, account, order, "flat")
         account.stop_retry_at_ms = None
@@ -249,6 +253,7 @@ class AccountsMixin:
         held = account.held
         account.flat_lots = account.flat + held
         account.flat_at = iso_ms(self.clock())
+        account.flat_mark = price if price is not None else self._mark(leg.instrument)
         if price is not None:
             account.flat_price = price
         account.closed_out = True

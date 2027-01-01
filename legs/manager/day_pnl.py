@@ -10,7 +10,7 @@ from ..config.manager import CLOSE_WAIT_MS
 from ..models.account import LegAccount
 from ..models.errors import LegError
 from ..models.leg import Leg
-from ..models.limit import CLOSES_UID
+from ..models.limit import CLOSES_UID, TODAY, AccountLimit
 from ..models.states import EXIT_SIDE
 from ..models.values import as_float, ms_of
 
@@ -51,24 +51,41 @@ class DayPnlMixin:
         self.close_waits = {}
         start = self._day_start(now)
         for leg in self.legs.values():
-            found = self.prices.get(leg.instrument)
-            if found is not None and found[1] < start and any(a.held for a in leg.accounts):
-                self.day_closes[leg.instrument] = (found[0], True)
+            found = self.open_marks.get(leg.instrument) or self.prices.get(leg.instrument)
+            if found is not None and 0 < found[1] < start and any(a.held for a in leg.accounts):
+                _, first, _ = self.mark_firsts.get(leg.instrument, (None, found[1], 0))
+                self.day_closes[leg.instrument] = (found[0], first != found[1])
         self._save_closes()
 
     def _previous_close(self, key: str, now: int, spare: float | None = None) -> float | None:
         found = self.day_closes.get(key)
         if found is not None:
             return found[0]
-        since = self.close_waits.setdefault(key, now)
-        price = self._mark(key)
-        price = spare if price is None else price
+        since, price = self.close_waits.get(key, (now, None))
+        if price is None:
+            kept = self.open_marks.get(key)
+            # A price saved with a leg can be hours old, so it never stands in for the close.
+            price = kept[0] if kept is not None and kept[1] else self.last(key) or self.marks.get(key)
+            price = spare if price is None else price
+            self.close_waits[key] = (since, price)
         if price is None or now - since < CLOSE_WAIT_MS:
             return None
         log.warning("No previous close for %s; counting today's move from %s", key, price)
         self.day_closes[key] = (price, False)
         self._save_closes()
         return price
+
+    def _settle_close(self, key: str) -> None:
+        """Takes the first price known today as the close now, because the leg that needs it is being forgotten."""
+        price = self.close_waits.get(key, (0, None))[1]
+        if price is not None and key not in self.day_closes:
+            self.day_closes[key] = (price, False)
+            self._save_closes()
+
+    @staticmethod
+    def _flat_price(leg: Leg, account: LegAccount) -> float | None:
+        prices = (account.flat_price, account.flat_mark, account.exit_avg, leg.exit_price)
+        return next((price for price in prices if price is not None), None)
 
     def _filled_today(self, at: str | None, fallback: int | None, day: str) -> bool:
         filled = ms_of(at) or fallback
@@ -94,7 +111,7 @@ class DayPnlMixin:
                 (sold if leaving else bought).append((order.filled, price))
         if account.flat:
             if self._filled_today(account.flat_at, ms_of(leg.exit_at) or leg.updated_ms, day):
-                price = next((p for p in (account.flat_price, account.exit_avg, leg.exit_price) if p is not None), None)
+                price = self._flat_price(leg, account)
                 if price is not None:
                     sold.append((account.flat, price))
             else:
@@ -106,6 +123,8 @@ class DayPnlMixin:
         cost = sum(lots * price for lots, price in bought)
         lots_in = opening + sum(lots for lots, _ in bought)
         if not lots_in:
+            return 0.0
+        if opening and not account.held and not sold:
             return 0.0
         if opening:
             spare = sold[0][1] if sold and not account.held else None
@@ -141,6 +160,18 @@ class DayPnlMixin:
             if key in self.day_closes and not self.day_closes[key][1]
         )
 
+    def _reset_pnl(self, limit: AccountLimit, now: int) -> float:
+        """Today's P&L of the positions a new day started without, so a corrected close doesn't bring it back."""
+        if limit.offset_day != self._today(now):
+            return 0.0
+        total = 0.0
+        for uid in limit.reset_uids:
+            leg = self.legs.get(uid)
+            account = leg.account(limit.account_id) if leg is not None else None
+            if account is not None and self._counts_today(leg, account, limit.offset_day):
+                total += (self._leg_account_day_pnl(leg, account, now) or 0.0) * limit.factor(leg.currency)
+        return total
+
     def _op_limits_closes(self, request: dict[str, Any]) -> dict[str, Any]:
         closes = request.get("closes")
         if not isinstance(closes, dict):
@@ -150,6 +181,7 @@ class DayPnlMixin:
         if request.get("day") != self.closes_day:
             raise LegError("These closes are for another day.")
         wanted = set(self._closes_wanted(now))
+        before = {limit.account_id: self._reset_pnl(limit, now) for limit in self.limits.values()}
         taken = 0
         for key, value in closes.items():
             price = as_float(value)
@@ -158,4 +190,7 @@ class DayPnlMixin:
                 taken += 1
         if taken:
             self._save_closes()
+            for limit in self.limits.values():
+                change = self._reset_pnl(limit, now) - before[limit.account_id]
+                self._add_offsets(limit, self.closes_day, {TODAY: -change})
         return {"ok": True, "taken": taken}

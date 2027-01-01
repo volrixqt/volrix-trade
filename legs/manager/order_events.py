@@ -253,7 +253,10 @@ class OrderEventsMixin:
                     f"{who}: exit filled {plural(account.exit_fills, leg.unit)} at an average of {money(account.exit_avg)}"
                 )
             if short:
-                if order.cancel == "timeout":
+                if order.status == "REJECTED" and self._halted(account.account_id) is not None:
+                    kind = "account"
+                    self._order_failed(leg, account, order, notes)
+                elif order.cancel == "timeout":
                     notes.append(f"{who}: the LIMIT exit timed out; sending the rest at MARKET")
                 elif order.cancel == "unfilled":
                     account.exit_failed = True
@@ -332,8 +335,9 @@ class OrderEventsMixin:
         late = self._learned_late(order)
         allowed = (leg.state in OPEN_STATES and not account.closed_out) if entry else True
         lots = 0
+        once = not entry and self._halted(account.account_id) is not None
         restarted = (order.error or {}).get("kind") == ENGINE_RESTARTED
-        if used < policy["retries"] and allowed and not restarted and not (entry and late):
+        if used < policy["retries"] and allowed and not once and not restarted and not (entry and late):
             lots = self._entry_missing(leg, account) if entry else self._exit_missing(leg, account)
         if lots > 0:
             used += 1
@@ -367,7 +371,9 @@ class OrderEventsMixin:
             return None
         account.error = reason
         detail = f"{who}: {order.kind} {status}: {account.error}"
-        if policy["retries"] and used >= policy["retries"]:
+        if once:
+            detail += " (not sent again: a stopped account's exits are sent only once)"
+        elif policy["retries"] and used >= policy["retries"]:
             detail += f" (no retries left after {used} {'retry' if used == 1 else 'retries'})"
         elif policy["retries"] and restarted:
             detail += " (not retried: the engine restarted while sending it; check the broker, then retry by hand)"
@@ -376,6 +382,8 @@ class OrderEventsMixin:
         if not entry:
             account.exit_failed = True
             notes.append(detail)
+            if once:
+                self._limit_exit_failed(leg, account, order)
             return None
         notes.append(detail)
         if policy["then"] == "exit_leg" and leg.state in OPEN_STATES:

@@ -27,15 +27,24 @@ broker.
 Show the plan to the user, then call it again with `confirm=true`. `pause_all_entries` stops new
 entries everywhere while open legs stay protected.
 
-## Max loss and max target per account
+## Max loss and max target per account (BETA)
+
+This feature is in BETA. Tell the user so when you set it up, and to keep watching the account.
 
 `set_account_limits` gives an account a daily max loss and max target, in its own currency (INR, USD
 for Delta). When the account's strategy P&L reaches one, Volrix by itself:
 
 1. marks the account as stopped, so no strategy can enter there for the rest of the day;
 2. cancels entries that aren't filled, and exits whatever fills before the cancel arrives;
-3. exits every strategy position there at market, buying back shorts first. A position whose market
-   is closed is exited when it opens.
+3. exits every strategy position there at market. Sold legs are bought back first; a bought leg on the
+   same underlying is sold only after they are closed. A position whose market is closed is exited
+   when it opens.
+
+Each exit is sent once and never again by itself, whatever exit retries the strategy has. If it fails,
+the user gets a critical alert: the position is still open, and its stop-loss, target and strategy no
+longer exit it. `not_closed` lists these. Check the position at the broker, then use
+`exit_leg_account`, or `mark_leg_flat` if it is already closed there. A bought leg that waits for a
+sold leg that failed to close stays open too, with its own alert.
 
 Only that account stops. Strategies keep running and trade on their other accounts as usual; on the
 stopped account their entries are refused and logged.
@@ -44,8 +53,10 @@ The P&L counts open and booked profit of every strategy on the account, before c
 by hand aren't counted or closed. Exits fill at market, so the final P&L can pass the limit.
 
 The leg handler checks the P&L about four times a second, on the server, with the latest price it has
-received. It acts once the P&L has stayed past the limit for one second, so a single wrong price
-doesn't close the account; if the P&L comes back sooner, the second starts again at the next crossing.
+received. It acts once the P&L has stayed past the limit for one second; if the P&L comes back sooner,
+the second starts again at the next crossing. A price seen only once doesn't count by itself: a second
+price or the bid and ask have to agree, or 10 seconds have to pass with neither. Prices that arrive
+while a market is closed never trigger it.
 If live prices stop, it keeps checking with the last ones, so the limit can't react until prices
 return. When an open position has no price at all, the limits aren't checked and `pnl` is null.
 
@@ -65,7 +76,9 @@ null to remove one; leave it out to keep it. The next day `max_loss` and `max_pr
 They don't trail: they stay where they are set.
 
 The account trades again the next day by itself. To trade again the same day, move, raise or remove
-the limit, then call `resume_account_after_limit`.
+the limit, then call `resume_account_after_limit`. It is refused while exits are going out or while a
+position whose exit failed is still open. Resuming keeps a position that was only waiting for its closed
+market to open: it isn't exited, and its own stop and strategy look after it again.
 `get_account_limits` shows the P&L counted and whether the account is stopped.
 
 ## Before going live

@@ -808,6 +808,11 @@ summary:focus-visible {
   gap: 1rem;
 }
 
+.card-badge {
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
 .card-description {
   color: var(--muted);
   font-size: 0.9rem;

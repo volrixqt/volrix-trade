@@ -73,11 +73,13 @@ export function Notice({ tone = "info", title, children }: { tone?: Tone; title?
 
 export function Card({
   title,
+  badge,
   description,
   actions,
   children,
 }: {
   title: string;
+  badge?: string;
   description?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
@@ -86,7 +88,10 @@ export function Card({
     <section className="card">
       <header className="card-header">
         <div>
-          <h2>{title}</h2>
+          <h2>
+            {title}
+            {badge && <span className="pill pill-info card-badge">{badge}</span>}
+          </h2>
           {description && <p className="card-description">{description}</p>}
         </div>
         {actions && <div className="card-actions">{actions}</div>}

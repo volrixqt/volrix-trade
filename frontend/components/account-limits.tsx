@@ -130,6 +130,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
   return (
     <Card
       title="Max loss and target for the day"
+      badge="BETA"
       description="When this account's strategy P&L reaches either amount, Volrix cancels its open entries, exits every strategy position at market, and lets no strategy enter here until the next day. Strategies keep running on their other accounts."
     >
       {limits.error && !data && <Notice tone="danger">{limits.error.message}</Notice>}
@@ -143,8 +144,16 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
             >
               {data.hit.count_from === "entry" ? "P&L from entry" : "Today's P&L"} was {money(data.hit.pnl)} against a {hitName(data.hit)} of {money(data.hit.limit)}.{" "}
               {data.closing
-                ? "Exits are going out. A position whose market is closed is exited when it opens."
-                : "To trade here again today, change or remove the limit, then resume."}
+                ? "Exits are going out. A position whose market is closed is exited when it opens, unless you resume before then."
+                : data.not_closed.length > 0
+                  ? "The account stays stopped until the position below is closed."
+                  : "To trade here again today, change or remove the limit, then resume."}
+            </Notice>
+          )}
+          {data.not_closed.length > 0 && (
+            <Notice tone="danger" title={`Not closed: ${data.not_closed.join(", ")}`}>
+              The exit failed, and Volrix sends it only once. The position is still open, and its stop-loss and target
+              no longer watch it. Exit it from Positions, or close it at the broker and mark it flat there.
             </Notice>
           )}
           {!data.watching && (
@@ -220,7 +229,8 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
           <p className="field-hint">
             Counts every strategy on this account, open and booked, before charges. Positions opened today count from
             entry. When a limit is hit, positional trades are closed too. Orders you place by hand aren&apos;t counted or closed. The final P&amp;L can
-            pass the limit, because the exits fill at market.
+            pass the limit, because the exits fill at market. Each exit is sent once: if one fails, you get an alert and
+            have to close that position yourself.
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <div className="button-row">
@@ -243,7 +253,7 @@ export function AccountLimitsCard({ accountId, onChange }: { accountId: number; 
                 onClick={() => run("resume")}
                 busy={busy === "resume"}
                 busyLabel="Resuming…"
-                disabled={busy !== null || data.closing || changed}
+                disabled={busy !== null || data.not_closed.length > 0 || changed}
               >
                 Resume today
               </Button>

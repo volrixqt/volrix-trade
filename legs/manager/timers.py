@@ -21,7 +21,7 @@ from ..models.account import LegAccount
 from ..models.leg import Leg
 from ..models.order import LegOrder
 from ..models.states import DONE, OPEN_STATES, STOP
-from ..models.values import money, ms_of, plural, seconds
+from ..models.values import iso_ms, money, ms_of, plural, seconds
 from . import risk
 
 log = logging.getLogger("volrix.legs")
@@ -31,6 +31,7 @@ class TimersMixin:
     def tick_clock(self, now: int | None = None) -> None:
         now = self.clock() if now is None else now
         self._roll_closes(now)
+        self._note_marks(now)
         if self.limits:
             self._check_limits(now)
         for leg in list(self.legs.values()):
@@ -80,7 +81,7 @@ class TimersMixin:
     def _engine_silent(self, leg: Leg, now: int) -> None:
         for account in leg.accounts:
             for order in account.orders:
-                if order.final or order.version or order.scheduled or order.kind == STOP:
+                if order.final or order.version or order.scheduled or order.resend or order.kind == STOP:
                     continue
                 sent = ms_of(order.sent_at)
                 if sent is None or now - sent < ENGINE_SILENT_MS:
@@ -111,6 +112,12 @@ class TimersMixin:
             for order in list(account.orders):
                 if order.final:
                     continue
+                if order.resend:
+                    if not order.version:
+                        if not order.cancel and self._limit_holds(leg, account, now):
+                            continue
+                        self._dispatch(leg, account, order, None, iso_ms(now))
+                    order.resend = False
                 if order.scheduled:
                     if order.send_at_ms is None or now >= order.send_at_ms:
                         self._fire(leg, account, order, now)
@@ -179,6 +186,8 @@ class TimersMixin:
             what = "enter" if entry else "exit"
             self._drop(order, "CANCELLED", f"Not sent: nothing is left to {what}.", "dropped")
             self._order_changed(leg, account, order, *before)
+            return
+        if not entry and self._limit_holds(leg, account, now):
             return
         order.lots = lots
         price = self.last(leg.instrument)

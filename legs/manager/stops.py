@@ -209,7 +209,7 @@ class StopOrdersMixin:
             return None
         if leg.stop_until_ms is not None and now >= leg.stop_until_ms:
             return None
-        if account.closed_out or account.stop_watching or account.held <= 0:
+        if account.closed_out or account.stop_watching or account.held <= 0 or account.limit_wait == "cancel":
             return None
         if any(not o.final for o in account.orders):
             return None

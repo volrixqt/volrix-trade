@@ -202,6 +202,7 @@ def _out(account: BrokerAccount, live: dict[str, Any] | None) -> LimitsOut:
         watching=live is not None,
         hit=None if not hit else LimitHitOut.model_validate(hit),
         closing=bool(live and live.get("closing")),
+        not_closed=(live or {}).get("not_closed") or [],
     )
 
 
@@ -332,6 +333,7 @@ async def store_limit_event(
             message=(
                 f"{hit_text(halt)} Its open entries are cancelled, every strategy "
                 "position there is exited at market, and no strategy can enter there for the rest of the day. "
+                "Each exit is sent once; if one fails, you get another alert and have to close that position yourself. "
                 "Your strategies keep running and trade on their other accounts as usual. Orders you placed by "
                 "hand aren't touched."
             ),

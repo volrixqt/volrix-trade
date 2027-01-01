@@ -220,7 +220,7 @@ class StopExitsMixin:
                         )
                     stuck = f"stopstuck:{order.intent_id}"
                     if (
-                        leg.state == DONE
+                        (leg.state == DONE or account.closed_out)
                         and order.cancel_at_ms is not None
                         and now - order.cancel_at_ms >= STOP_CANCEL_STUCK_MS
                         and stuck not in leg.alerts

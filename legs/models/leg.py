@@ -199,12 +199,21 @@ class Leg:
 
     @property
     def attention(self) -> bool:
-        for account in self.accounts:
-            if account.exit_failed or account.stuck_cancels():
-                return True
-            if self.state == DONE and account.held > 0 and not account.busy:
-                return True
-        return False
+        return bool(self.needing())
+
+    @staticmethod
+    def told(account: LegAccount) -> str:
+        return f"attn:{account.account_id}:{'cancel' if account.stuck_cancels() else 'exit'}"
+
+    def needing(self) -> list[LegAccount]:
+        """The accounts here where an exit didn't complete and someone has to act."""
+        return [
+            account
+            for account in self.accounts
+            if account.exit_failed
+            or account.stuck_cancels()
+            or (self.state == DONE and account.held > 0 and not account.busy and not account.limit_wait)
+        ]
 
     @property
     def final(self) -> bool:
@@ -424,6 +433,8 @@ class Leg:
         leg.version = int(data.get("version") or 0)
         leg.alerts = set(data.get("alerts") or [])
         leg.attention_flag = bool(data.get("attention"))
+        if leg.attention_flag and not any(key.startswith("attn:") for key in leg.alerts):
+            leg.alerts.update(leg.told(account) for account in leg.needing())
         leg.updated_ms = ms_of(leg.updated_at) or 0
         for account in leg.accounts:
             for order in account.orders:

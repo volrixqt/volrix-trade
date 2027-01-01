@@ -13,7 +13,9 @@ Compare the strategy's legs with the Orders page and the broker's positions. A r
 
 Stopping a process or closing the browser does not confirm that an open order was cancelled or a position was closed. Verify the broker's current records. See the [action guide](../backend/guide/safety.md) and [monitoring guide](../backend/guide/monitoring.md).
 
-## Max loss and target per account
+## Max loss and target per account (BETA)
+
+> **BETA:** this feature is new. Try it on the Paper account first, and keep an eye on the account when a limit is hit.
 
 Each account can have a max loss and a max target for the day. When the account's strategy P&L reaches one, Volrix closes that account's strategy positions and keeps strategies from entering there until the next day. Your other accounts are not affected.
 
@@ -56,17 +58,27 @@ If Volrix can't find a previous close, it counts from the first price it had for
 
 ### When a limit is hit
 
-Volrix acts when the P&L stays past the limit for a second, so a single wrong price doesn't close the account. It then:
+Volrix acts when the P&L stays past the limit for a second. A price seen only once isn't enough: a second price or the bid and ask have to agree with it. If neither comes, it counts after 10 seconds. It then:
 
 1. Blocks new entries on the account, before it sends any exit. A strategy that tries to enter at the same moment is refused.
 2. Cancels entries that haven't filled, and exits any that fill before the cancel arrives.
-3. Exits every strategy position on the account at market, including positional trades, and buys back shorts first. If a position's market is closed, it exits when the market opens.
+3. Exits every strategy position on the account at market, including positional trades. Sold legs are bought back first, and bought legs on the same underlying are sold once those are closed. If a position's market is closed, it exits when the market opens.
 
 Strategies keep running and trade as usual on their other accounts. The dashboard marks the account and explains what happened under **Problems**.
 
 <img src="images/account-limits-dashboard.webp" alt="The dashboard after Account A hit its max loss: it has no open legs, while the same strategies still hold positions on Accounts B and C">
 
 Exits fill at market, so the final P&L can be worse or better than the limit.
+
+### If an exit fails
+
+Volrix sends each exit **once**. It doesn't try again, because a second order could close the position twice. If an exit fails, for example because the broker rejected it, you get a critical alert and the account's page names the position. The position is then still open, and its stop-loss, target and strategy no longer exit it, so act right away:
+
+1. Check the position at the broker.
+2. If it is still open, exit it from **Positions** or at the broker.
+3. If you closed it at the broker, mark it flat under **Positions**.
+
+If a sold leg can't be closed, Volrix keeps the bought legs on the same underlying, so the sold leg isn't left without its hedge. They exit once the sold leg is closed or marked flat. You get an alert for these too.
 
 ### Trade again after a limit
 
@@ -78,9 +90,10 @@ The account opens again by itself the next day. To trade on it again the same da
 
 <img src="images/account-limits-hit.webp" width="800" alt="The same card after the max loss was hit, with the reason and the Resume today button">
 
-You can't resume while the P&L is still past the limit or the exits aren't finished. After you resume:
+You can't resume while the P&L is still past the limit, the exits aren't finished, or a position whose exit failed is still open. After you resume:
 
 - The day's P&L carries on from where it was. It doesn't start again from zero.
+- A position still waiting for its closed market to open is kept. Its own stop-loss, target and strategy look after it again.
 - Closed positions don't come back. Strategies take their next entry signal as usual.
 - A strategy that enters once a day won't enter again by itself. To put a closed leg back on, use **Re-enter now…** in its menu. This re-enters on every account the leg uses.
 

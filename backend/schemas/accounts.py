@@ -49,6 +49,7 @@ class LimitsOut(BaseModel):
     watching: bool
     hit: LimitHitOut | None
     closing: bool
+    not_closed: list[str]
 
 
 class LimitsUpdate(BaseModel):

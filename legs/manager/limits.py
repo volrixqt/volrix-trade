@@ -4,14 +4,22 @@ import logging
 from typing import Any
 
 from core.messaging.messaging import LEG_EVENT
-from core.trading.orders import ENGINE_RESTARTED
+from core.trading.orders import CASH_SEGMENTS, ENGINE_RESTARTED
 
-from ..config.manager import LIMIT_CONFIRM_MS, LIMIT_EXIT_RETRIES, LIMIT_EXIT_RETRY_MS
+from ..config.manager import (
+    CALENDAR_WAIT_MS,
+    LIMIT_CANCEL_WAIT_MS,
+    LIMIT_CONFIRM_MS,
+    LIMIT_HEDGE_WARN_MS,
+    LIMIT_MAX_SPREAD,
+    LIMIT_PRICE_WAIT_MS,
+)
 from ..models.account import LegAccount
 from ..models.errors import LegError
 from ..models.leg import Leg
 from ..models.limit import CLOSES_UID, COUNT_FROM, ENTRY, MAX_LOSS, MAX_PROFIT, AccountLimit, limit_name
-from ..models.states import CURRENCY_SIGNS, EXIT_SIDE, OPEN_STATES, WT
+from ..models.order import LegOrder
+from ..models.states import CURRENCY_SIGNS, DONE, EXIT_SIDE, OPEN_STATES, WT
 from ..models.values import iso_ms, ms_of, plural, whole
 
 log = logging.getLogger("volrix.legs")
@@ -34,6 +42,9 @@ class LimitsMixin:
     The leg handler decides and acts in one synchronous step: it marks the account as stopped, cancels its
     entries and sends its exits before any other request or price is handled. Every entry goes through this
     process, so none can slip in between.
+
+    Each position gets one exit. If it fails, the position is left alone and the user is told: sending it again
+    could sell twice, and only the user can see what the broker really holds.
     """
 
     def restore_limits(self, stored: list[dict[str, Any]], listed: list[dict[str, Any]] | None) -> None:
@@ -95,15 +106,11 @@ class LimitsMixin:
             "new entries"
         )
 
-    def _drop_halted(self, leg: Leg) -> None:
+    def _refuse_halted(self, leg: Leg) -> None:
         listed = leg.execution.get("accounts") or []
         halted = [limit for item in listed if (limit := self._halted(item["account_id"])) is not None]
-        if not halted:
-            return
-        if len(halted) == len(listed):
+        if halted and len(halted) == len(listed):
             raise LegError(f"{'; '.join(self._halted_text(limit) for limit in halted)}.")
-        stopped = {limit.account_id for limit in halted}
-        leg.execution["accounts"] = [item for item in listed if item["account_id"] not in stopped]
 
     def _limit_money(self, limit: AccountLimit, value: float) -> str:
         return f"{'-' if value < 0 else ''}{CURRENCY_SIGNS[limit.currency]}{abs(value):,.2f}"
@@ -112,8 +119,16 @@ class LimitsMixin:
         return self._ist_day(now).isoformat()
 
     def _mark(self, key: str) -> float | None:
+        if key in self.mark_over:
+            return self.mark_over[key]
+        if key in self.open_marks:
+            return self.open_marks[key][0]
         price = self.last(key)
-        return price if price is not None else self.marks.get(key)
+        if price is None:
+            price = self.marks.get(key, self.saved_marks.get(key))
+        if price is None and key in self.day_closes:
+            return self.day_closes[key][0]
+        return price
 
     def unmarked(self) -> list[str]:
         keys = {
@@ -127,7 +142,7 @@ class LimitsMixin:
         if account.held or account.busy:
             return True
         left = max((ms_of(o.updated_at) or 0 for o in account.orders if o.kind in EXIT_SIDE and o.filled), default=0)
-        left = left or ms_of(leg.exit_at) or leg.updated_ms
+        left = max(left, ms_of(account.flat_at) or 0 if account.flat else 0) or ms_of(leg.exit_at) or leg.updated_ms
         return bool(left) and self._today(left) == day
 
     def _leg_account_pnl(self, leg: Leg, account: LegAccount) -> float | None:
@@ -135,11 +150,13 @@ class LimitsMixin:
         if entry is None:
             return 0.0
         total = 0.0
-        exited = account.exited
-        if exited:
-            out = account.exit_avg if account.exit_avg is not None else leg.exit_price
-            if out is not None:
-                total += (out - entry) * exited
+        for order in account.orders:
+            if order.kind in EXIT_SIDE and order.filled:
+                out = order.average_price if order.average_price is not None else leg.exit_price
+                if out is not None:
+                    total += (out - entry) * order.filled
+        if account.flat and (out := self._flat_price(leg, account)) is not None:
+            total += (out - entry) * account.flat
         held = account.held
         if held:
             price = self._mark(leg.instrument)
@@ -184,6 +201,8 @@ class LimitsMixin:
             if limit is None or not account.entered or not self._counts_today(leg, account, day):
                 continue
             factor = limit.factor(leg.currency)
+            if self._leg_account_day_pnl(leg, account, now) is None:
+                self._settle_close(leg.instrument)
             amounts = {name: self._counted_pnl(leg, account, name, now) for name in COUNT_FROM}
             self._add_offsets(limit, day, {name: (amount or 0.0) * factor for name, amount in amounts.items()})
 
@@ -198,12 +217,57 @@ class LimitsMixin:
             except Exception:
                 log.exception("Checking the limits of account %s failed", limit.account_id)
 
+    def _limit_open(self, key: str, now: int, cache: dict[str, bool]) -> bool:
+        """Whether the contract can be traded. Until the market calendar arrives after a start, no market counts as
+        open: the built-in one doesn't know every holiday, and an exit is sent only once."""
+        if not self.calendar_ready and now - self.calendar_since_ms < CALENDAR_WAIT_MS:
+            return False
+        return self._market_open(key.split(":")[0], now, cache)
+
+    def _marked_at(self, key: str) -> tuple[float, int] | None:
+        found = self.prices.get(key)
+        if found is not None:
+            return found
+        mark = self.marks.get(key, self.saved_marks.get(key))
+        return None if mark is None else (mark, 0)
+
+    def _note_marks(self, now: int) -> None:
+        """Keeps the last price each held contract had while its market was open. Prices outside market hours (the
+        pre-open, or a late correction) can't be traded at, so they neither hit a limit nor hide one."""
+        cache: dict[str, bool] = {}
+        marks: dict[str, tuple[float, int]] = {}
+        firsts: dict[str, tuple[float | None, int, int]] = {}
+        for leg in self.legs.values():
+            key = leg.instrument
+            if key in marks or not any(a.held for a in leg.accounts):
+                continue
+            segment = key.split(":")[0]
+            open_now = self._limit_open(key, now, cache)
+            if not open_now:
+                self.shut_ms[segment] = now
+            kept, found = self.open_marks.get(key), self._marked_at(key)
+            if found is not None and (
+                kept is None
+                or kept[1] == found[1] == 0
+                or (open_now and found[1] > self.shut_ms.get(segment, 0))
+            ):
+                if kept is None or kept[0] != found[0]:
+                    firsts[key] = (None if kept is None else kept[0], found[1], now)
+                kept = found
+            if kept is not None:
+                marks[key] = kept
+                firsts.setdefault(key, self.mark_firsts.get(key, (None, kept[1], now)))
+        self.open_marks, self.mark_firsts = marks, firsts
+
     def _watch_limit(self, limit: AccountLimit, now: int) -> None:
         day = self._today(now)
         if not limit.active(day):
             return
         pnl = self._limit_pnl(limit, now)
-        kind = None if pnl is None else limit.breached(pnl, day)
+        if pnl is None:
+            limit.breach = None
+            return
+        kind = limit.breached(pnl, day)
         if kind is None:
             limit.breach = None
             return
@@ -213,21 +277,59 @@ class LimitsMixin:
             return
         if now - limit.breach_since_ms < LIMIT_CONFIRM_MS:
             return
+        if self._breach_confirmed(limit, kind, now):
+            self._halt_account(limit, kind, pnl, now)
+
+    def _breach_confirmed(self, limit: AccountLimit, kind: str, now: int) -> bool:
+        """Whether the limit is still passed if any one contract's last price is wrong.
+
+        For each contract in turn, the trade before the last one or the bid and ask must still pass the limit. The
+        same last price repeated with new quotes isn't a second trade. Without usable quotes a repeated price is
+        accepted, and so is one that stands for LIMIT_PRICE_WAIT_MS, because a contract that rarely trades may never
+        get a second one.
+        """
         cache: dict[str, bool] = {}
-        held = {
-            leg.instrument.split(":")[0]
-            for leg in self.legs.values()
-            if (account := leg.account(limit.account_id)) is not None and account.held
-        }
-        if held and not any(self._market_open(segment, now, cache) for segment in held):
-            return
-        self._halt_account(limit, kind, pnl, now)
+        checked: set[str] = set()
+        for leg in self.legs.values():
+            key, account = leg.instrument, leg.account(limit.account_id)
+            if account is None or not account.held or key in checked or key not in self.open_marks:
+                continue
+            checked.add(key)
+            price, at = self.open_marks[key]
+            before, first, since = self.mark_firsts[key]
+            if before is None:
+                before = self.day_closes[key][0] if key in self.day_closes else account.entry_avg or leg.entry_price
+            others = [before if before is not None else price]
+            if not self._limit_open(key, now, cache):
+                if at != first or (at == 0 and self.calendar_ready):
+                    continue
+            elif (quote := self._fair_price(key)) is not None:
+                others.append(quote)
+            elif at != first or now - since >= LIMIT_PRICE_WAIT_MS:
+                continue
+            if not any(self._breached_at(limit, kind, {key: other}, now) for other in others):
+                return False
+        return True
+
+    def _fair_price(self, key: str) -> float | None:
+        bid, ask = self.touch(key, "SELL"), self.touch(key, "BUY")
+        if bid is None or ask is None or ask < bid:
+            return None
+        middle = (bid + ask) / 2
+        return middle if ask - bid <= middle * LIMIT_MAX_SPREAD else None
+
+    def _breached_at(self, limit: AccountLimit, kind: str, prices: dict[str, float], now: int) -> bool:
+        self.mark_over = prices
+        try:
+            pnl = self._limit_pnl(limit, now)
+        finally:
+            self.mark_over = {}
+        return pnl is not None and limit.breached(pnl, self._today(now)) == kind
 
     def _halt_account(self, limit: AccountLimit, kind: str, pnl: float, now: int) -> None:
         day = self._today(now)
         level, moved = limit.level(kind, day)
         limit.breach = None
-        limit.exit_retries = {}
         limit.halt = {
             "ref": f"{limit.account_id}.{now}",
             "kind": kind,
@@ -274,12 +376,10 @@ class LimitsMixin:
                 log.exception("Leg %s %s: stopping account %s failed", leg.uid, leg.label, limit.account_id)
 
     def _enforce_leg(self, leg: Leg, limit: AccountLimit, now: int, cache: dict[str, bool]) -> None:
-        account_id = limit.account_id
-        reason = f"stopped by its {self._halt_name(limit)}"
         if leg.state == WT:
-            self._account_off(leg, account_id, False, reason)
+            self._stop_waiting(leg, limit)
             return
-        account = leg.account(account_id)
+        account = leg.account(limit.account_id)
         if account is None:
             return
         if not account.held and not account.busy:
@@ -287,31 +387,34 @@ class LimitsMixin:
                 account.error = account.error or f"{self._halted_text(limit)}."
                 self._check_entry_failure(leg)
             return
-        if not self._market_open(leg.instrument.split(":")[0], now, cache):
-            for order in account.entries():
-                self._stop_entry(leg, account, order)
-            return
-        account.market_exit = True
-        if leg.state in OPEN_STATES and not account.closed_out:
-            account.exit_failed = False
-            self._account_off(leg, account_id, True, reason)
         for order in account.entries():
             self._stop_entry(leg, account, order)
+        if self._limit_tried(account) or account.hand_exit == limit.halt["ref"]:
+            return
         for order in account.exits():
-            if order.final:
-                continue
-            if order.scheduled:
-                order.send_at_ms = now
-            elif order.cancel == "unfilled":
+            if order.cancel == "unfilled" and not order.final:
                 order.cancel = "timeout"
-            elif order.order_type == "LIMIT" and order.protection is None:
-                self._cancel(leg, account, order, "timeout")
-        if account.exit_failed:
-            self._retry_limit_exit(leg, account, limit, now)
-        elif self._exit_missing(leg, account) > 0:
-            self._reconcile(leg, account)
+                account.market_exit = True
+        if self._limit_holds(leg, account, now):
+            if account.limit_wait == "hedge":
+                self._hedge_kept(leg, account, limit, now)
+            return
+        self._limit_exit(leg, account, limit, now)
 
-    def _stop_entry(self, leg: Leg, account: LegAccount, order: Any) -> None:
+    def _stop_waiting(self, leg: Leg, limit: AccountLimit) -> None:
+        who = f"Account {limit.account_id} was stopped by its {self._halt_name(limit)}"
+        listed = leg.execution.get("accounts") or []
+        if limit.account_id not in {item["account_id"] for item in listed}:
+            return
+        if all(self._halted(item["account_id"]) is not None for item in listed):
+            self._exit(leg, reason="manual", remark=f"{who}, and no account is left to enter", lead=who)
+            return
+        key = f"limitwait:{limit.halt['ref']}"
+        if key not in leg.alerts:
+            leg.alerts.add(key)
+            self._emit(leg, "account", f"{who}: the waiting leg won't enter it while it is stopped.")
+
+    def _stop_entry(self, leg: Leg, account: LegAccount, order: LegOrder) -> None:
         if order.final:
             return
         if order.cancel in ("market", "cut"):
@@ -321,31 +424,145 @@ class LimitsMixin:
             self.hedge_waits.pop(order.intent_id, None)
             self._cancel(leg, account, order, "kill")
 
-    def _retry_limit_exit(self, leg: Leg, account: LegAccount, limit: AccountLimit, now: int) -> None:
-        if not account.held or any(not o.final for o in account.orders):
+    def _limit_tried(self, account: LegAccount) -> bool:
+        """Whether this position's one exit on a stopped account failed, so nothing exits it by itself any more."""
+        limit = self._halted(account.account_id)
+        return limit is not None and account.exit_failed and account.limit_failed == limit.halt["ref"]
+
+    def _closed_by_limit(self, account: LegAccount) -> bool:
+        limit = self._halted(account.account_id)
+        return limit is not None and account.limit_exit == limit.halt["ref"] != account.hand_exit
+
+    def _by_hand(self, account: LegAccount) -> None:
+        """The user's own exit on a stopped account goes out at once, whatever the limit still waits for."""
+        limit = self._halted(account.account_id)
+        account.hand_exit = None if limit is None else limit.halt["ref"]
+
+    @staticmethod
+    def _uncertain(order: LegOrder) -> bool:
+        return order.final and (order.error or {}).get("kind") == ENGINE_RESTARTED
+
+    def _limit_holds(self, leg: Leg, account: LegAccount, now: int) -> bool:
+        """Every automatic exit on a stopped account passes here, whoever asked for it: the limit, a strategy or a
+        level. Answers whether it must not go out now."""
+        limit = self._halted(account.account_id)
+        account.limit_wait = None
+        if limit is None or account.hand_exit == limit.halt["ref"]:
+            return False
+        doubt = next((o for o in account.orders if o.kind in EXIT_SIDE and self._uncertain(o)), None)
+        if doubt is not None and account.held:
+            account.exit_failed = True
+            self._limit_exit_failed(leg, account, doubt)
+            return True
+        account.limit_wait = self._limit_wait(leg, account, limit, now)
+        return account.limit_wait is not None
+
+    def _limit_wait(self, leg: Leg, account: LegAccount, limit: AccountLimit, now: int) -> str | None:
+        if not self._limit_open(leg.instrument, now, {}):
+            return "market"
+        if leg.side == "buy" and self._sold_against(leg, limit.account_id):
+            return "hedge"
+        cancelling = any(o.cancel and not o.final for o in (*account.entries(), *account.exits()))
+        if cancelling and now - (ms_of(limit.halt["at"]) or 0) < LIMIT_CANCEL_WAIT_MS:
+            return "cancel"
+        return None
+
+    @staticmethod
+    def _hedged_by(leg: Leg) -> str | None:
+        cash = leg.instrument.split(":")[0] in CASH_SEGMENTS
+        return leg.underlying or (leg.instrument if cash else None)
+
+    def _sold_against(self, leg: Leg, account_id: int) -> list[Leg]:
+        """The account's sold legs that this bought one may hedge and that aren't closed yet."""
+        found = []
+        base, segment = self._hedged_by(leg), leg.instrument.split(":")[0]
+        for other in self.legs.values():
+            account = other.account(account_id) if other.side == "sell" else None
+            if account is None or not (account.held or account.busy):
+                continue
+            theirs = self._hedged_by(other)
+            related = base == theirs if base and theirs else segment == other.instrument.split(":")[0]
+            if related:
+                found.append(other)
+        return found
+
+    def _hedge_kept(self, leg: Leg, account: LegAccount, limit: AccountLimit, now: int) -> None:
+        if not account.held:
             return
-        last = next((o for o in reversed(account.orders) if o.kind in EXIT_SIDE), None)
-        if last is not None and (last.error or {}).get("kind") == ENGINE_RESTARTED:
+        sold = self._sold_against(leg, account.account_id)
+        failed = any(a.exit_failed for other in sold if (a := other.account(account.account_id)) is not None)
+        if not failed and now - (ms_of(limit.halt["at"]) or now) < LIMIT_HEDGE_WARN_MS:
             return
-        tried, due = limit.exit_retries.get(leg.uid, (0, 0))
-        if tried >= LIMIT_EXIT_RETRIES:
-            return
-        if not due:
-            limit.exit_retries[leg.uid] = (tried, now + LIMIT_EXIT_RETRY_MS * (tried + 1))
-            return
-        if now < due:
-            return
-        limit.exit_retries[leg.uid] = (tried + 1, 0)
-        account.exit_failed = False
-        account.exit_tries = 0
-        sent = self._reconcile(leg, account)
-        self._emit(
+        names = ", ".join(sorted({other.label for other in sold}))
+        self._alert(
             leg,
-            "account",
-            f"{self._who(account)}: the exit failed while the account is being closed; sent it again for "
-            f"{plural(sent, leg.unit)} (try {tried + 1} of {LIMIT_EXIT_RETRIES}).",
+            "critical",
+            f"limithedge:{account.account_id}:{limit.halt['ref']}",
+            f"{self._who(account)}: {leg.label} is still open after the {self._halt_name(limit)}",
+            f"{plural(account.held, leg.unit)} of {leg.label} ({leg.symbol or leg.instrument}) may hedge the sold "
+            f"{names}, which isn't closed yet, so selling it now could leave that position unprotected. Close {names}, "
+            f"or mark it flat from Positions if it is already closed at the broker; {leg.label} then exits by itself. "
+            "You can also exit it from Positions now.",
+            account.account_id,
         )
-        self._check_attention(leg)
+
+    def _limit_exit(self, leg: Leg, account: LegAccount, limit: AccountLimit, now: int) -> None:
+        lead = f"{self._who(account)} was stopped by its {self._halt_name(limit)}"
+        account.market_exit = True
+        for order in account.exits():
+            if order.final:
+                continue
+            if order.scheduled:
+                order.send_at_ms = now
+            elif order.order_type == "LIMIT" and order.protection is None:
+                self._cancel(leg, account, order, "timeout")
+        failed = account.exit_failed
+        account.exit_failed = False
+        if leg.state in OPEN_STATES and not account.closed_out:
+            account.limit_exit = limit.halt["ref"]
+            self._account_exit(leg, account, lead)
+            return
+        if failed:
+            account.error = None
+            account.exit_tries = 0
+        sent = self._reconcile(leg, account)
+        if sent:
+            self._emit(leg, "account", f"{lead}; sent an exit for {plural(sent, leg.unit)} still held.")
+        if sent or failed:
+            self._check_attention(leg)
+
+    def _limit_exit_failed(self, leg: Leg, account: LegAccount, order: LegOrder) -> None:
+        limit = self._halted(account.account_id)
+        if limit is None or not account.held:
+            return
+        account.limit_failed = limit.halt["ref"]
+        account.hand_exit = None
+        account.limit_wait = None
+        account.closed_out = True
+        for waiting in account.exits():
+            if waiting.scheduled:
+                self._drop(waiting, "CANCELLED", "Not sent: this position's exit already failed once.", "dropped")
+        for stop in account.live_stops():
+            self._cancel(leg, account, stop, "exit")
+        account.error = account.error or order.reason or "The exit may already have reached the broker."
+        held = f"{plural(account.held, leg.unit)} of {leg.label} ({leg.symbol or leg.instrument})"
+        why = (order.reason or "the order failed").rstrip(".")
+        if self._uncertain(order):
+            what = (
+                f"An exit for {held} may already have reached the broker, so Volrix doesn't send another. Check the "
+                "position at the broker first."
+            )
+        else:
+            what = f"The exit for {held} failed: {why}. It is sent only once, so the position is still open."
+        self._alert(
+            leg,
+            "critical",
+            f"limitexit:{order.intent_id}",
+            f"{self._who(account)}: {leg.label} wasn't closed by the {self._halt_name(limit)}",
+            f"{what} Its stop-loss, target and strategy no longer exit it. Close it at the broker and mark it flat "
+            "from Positions, or exit it from Positions.",
+            account.account_id,
+        )
 
     def _limit_busy(self, limit: AccountLimit) -> tuple[bool, bool]:
         held = busy = False
@@ -356,27 +573,46 @@ class LimitsMixin:
                 busy = busy or account.busy
         return held, busy
 
+    def _not_closed(self, limit: AccountLimit) -> list[str]:
+        """Positions whose one exit was used and that nothing closes any more."""
+        return sorted(
+            {
+                leg.label
+                for leg in self.legs.values()
+                if (account := leg.account(limit.account_id)) is not None
+                and account.held
+                and not account.busy
+                and self._limit_tried(account)
+            }
+        )
+
+    def _still_closing(self, limit: AccountLimit) -> bool:
+        return limit.halt is not None and any(
+            account.busy or (account.held > 0 and not self._limit_tried(account))
+            for leg in self.legs.values()
+            if (account := leg.account(limit.account_id)) is not None
+        )
+
     def _end_halt(self, limit: AccountLimit, now: int) -> None:
         day = self._today(now)
         if day <= limit.halt["day"] or any(self._limit_busy(limit)):
             return
         counted = {name: self._limit_pnl(limit, now, name) for name in COUNT_FROM}
-        if counted[limit.count_from] is None:
+        if any(pnl is None for pnl in counted.values()):
             return
+        limit.reset_uids = [leg.uid for leg in self.legs.values() if leg.account(limit.account_id) is not None]
         self._clear_halt(limit)
         self._add_offsets(limit, day, {name: -(pnl or 0.0) for name, pnl in counted.items()})
 
     def _clear_halt(self, limit: AccountLimit) -> None:
         halt, limit.halt = limit.halt, None
         limit.breach = None
-        limit.exit_retries = {}
         self._save_limit(limit)
         self._limit_event(limit, "cleared", halt)
 
     def _limit_status(self, limit: AccountLimit, now: int) -> dict[str, Any]:
         counted = {name: self._limit_pnl(limit, now, name) for name in COUNT_FROM}
         pnl = counted[limit.count_from]
-        held, busy = self._limit_busy(limit)
         return {
             "account_id": limit.account_id,
             "max_loss": limit.max_loss,
@@ -390,7 +626,8 @@ class LimitsMixin:
             "counted": {name: None if value is None else round(value, 2) for name, value in counted.items()},
             "estimated": self._estimated(now, limit.account_id),
             "halt": None if limit.halt is None else dict(limit.halt),
-            "closing": limit.halt is not None and (held or busy),
+            "closing": self._still_closing(limit),
+            "not_closed": self._not_closed(limit),
         }
 
     def _op_limits_sync(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -400,6 +637,7 @@ class LimitsMixin:
         self._configure_limits(listed)
         now = self.clock()
         self._roll_closes(now)
+        self._note_marks(now)
         return {
             "ok": True,
             "accounts": [self._limit_status(limit, now) for limit in self.limits.values()],
@@ -415,6 +653,7 @@ class LimitsMixin:
             limit.configure(self._limit_fields(request))
         now = self.clock()
         self._roll_closes(now)
+        self._note_marks(now)
         return {
             "ok": True,
             "account": self._limit_status(limit, now),
@@ -425,6 +664,7 @@ class LimitsMixin:
     def _op_limits_set(self, request: dict[str, Any]) -> dict[str, Any]:
         account_id = whole(request.get("account_id"), "account_id")
         now = self.clock()
+        self._note_marks(now)
         limit = self.limits.get(account_id) or AccountLimit(account_id)
         wanted = AccountLimit.from_snapshot({**limit.snapshot(), **self._limit_fields(request)})
         day = self._today(now)
@@ -459,8 +699,21 @@ class LimitsMixin:
         if limit is None:
             raise LegError("This account isn't stopped by a limit.")
         now = self.clock()
+        self._note_marks(now)
         if self._limit_busy(limit)[1]:
             raise LegError("This account is still being closed. Resume it once its orders are done.")
+        if any(
+            account.held and not self._limit_tried(account) and (leg.state == DONE or account.closed_out)
+            for leg in self.legs.values()
+            if (account := leg.account(account_id)) is not None
+        ):
+            raise LegError("This account is still being closed. Resume it once its orders are done.")
+        left = self._not_closed(limit)
+        if left:
+            raise LegError(
+                f"{', '.join(left)} couldn't be closed and is still open here, with nothing watching it. Exit it or "
+                "mark it flat from Positions first, then resume."
+            )
         pnl = self._limit_pnl(limit, now)
         day = self._today(now)
         if pnl is None and limit.active(day):

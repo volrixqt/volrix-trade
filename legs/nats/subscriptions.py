@@ -38,6 +38,7 @@ class LegService(HandlersMixin, RequestsMixin, ClockMixin, StateRecoveryMixin):
         self.manager = LegManager(
             publish=StatefulPublish(publisher, self.state), on_forget=self.state.drop, on_limit=self.state.save
         )
+        self.manager.calendar_ready = False
         self.subscription = None
         self.waiters: list[asyncio.Future] = []
         self.idle = False

@@ -152,9 +152,10 @@ ROUTES: list[Route] = [
     R(
         "get_account_limits",
         "Account max loss and target",
-        "An account's daily max loss and max target, the strategy P&L counted against them (pnl_today counts carried "
+        "BETA. An account's daily max loss and max target, the strategy P&L counted against them (pnl_today counts carried "
         "positions from the previous close, pnl_entry from entry; count_from says which one is used), and whether the "
-        "account was stopped by one (hit, closing while exits are still going out). today_stop and today_target are "
+        "account was stopped by one (hit, closing while exits are still going out, not_closed for positions whose exit failed: each "
+        "exit is sent once, so the user has to close those). today_stop and today_target are "
         "P&L levels that replace the limits for today only.",
         "GET",
         "/api/accounts/{account_id}/limits",
@@ -163,14 +164,14 @@ ROUTES: list[Route] = [
     R(
         "set_account_limits",
         "Set account max loss and target",
-        "Set an account's daily max loss and max target as positive amounts in its currency (INR, USD for Delta); send "
+        "BETA. Set an account's daily max loss and max target as positive amounts in its currency (INR, USD for Delta); send "
         "both, null for none. count_from sets how positions held since an earlier day count: today (only today's move, "
         "from the previous close) or entry (whole P&L since entry); leave it out to keep the saved choice. To move the "
         "stop or target during the day, set today_stop or today_target to the P&L it should act at: today_stop 5000 "
         "protects a profit of 5000, -3000 stops at a loss of 3000. They replace the limits for today only; null removes "
         "one, leaving it out keeps it. When a limit is hit, Volrix cancels the account's entries, exits every strategy "
         "position there at market and blocks new entries there for the day; strategies keep running on their other "
-        "accounts. "
+        "accounts. Each exit is sent once; if one fails, the user gets an alert and has to close that position. "
         "Refused if the P&L is already past it.",
         "PUT",
         "/api/accounts/{account_id}/limits",
@@ -179,8 +180,9 @@ ROUTES: list[Route] = [
     R(
         "resume_account_after_limit",
         "Resume an account stopped by its limit",
-        "Let strategies enter on an account again the same day after its max loss or target stopped it. Refused while "
-        "P&L is still past the limit: move or raise it first.",
+        "BETA. Let strategies enter on an account again the same day after its max loss or target stopped it. Refused while "
+        "P&L is still past the limit (move or raise it first) or a position whose exit failed is still open. "
+        "Keeps a position still waiting for its closed market to open.",
         "POST",
         "/api/accounts/{account_id}/limits/resume",
         **DANGER,

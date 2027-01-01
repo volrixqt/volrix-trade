@@ -29,9 +29,13 @@ class PublishingMixin:
 
     def snapshot(self, leg: Leg) -> dict[str, Any]:
         now = self.clock()
-        return leg.snapshot(
+        out = leg.snapshot(
             self.prices.get(leg.instrument), {a.account_id: self._stops_on(leg, now, a) for a in leg.accounts}
         )
+        mark = self.open_marks.get(leg.instrument)
+        if mark is not None:
+            out["mark"] = mark[0]
+        return out
 
     def _render(self, value: Any) -> Any:
         if isinstance(value, Leg):

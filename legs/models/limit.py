@@ -57,9 +57,9 @@ class AccountLimit:
     halt: dict[str, Any] | None = None
     offset_day: str | None = None
     offsets: dict[str, float] = field(default_factory=dict)
+    reset_uids: list[str] = field(default_factory=list)
     breach: str | None = None
     breach_since_ms: int = 0
-    exit_retries: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def _settings(self) -> tuple[Any, ...]:
         return (
@@ -126,6 +126,7 @@ class AccountLimit:
             "halt": copy.deepcopy(self.halt),
             "offset_day": self.offset_day,
             "offsets": dict(self.offsets),
+            "reset_uids": list(self.reset_uids),
         }
 
     @classmethod
@@ -136,4 +137,5 @@ class AccountLimit:
         limit.offset_day = str(data["offset_day"]) if data.get("offset_day") else None
         offsets = data.get("offsets") if isinstance(data.get("offsets"), dict) else {}
         limit.offsets = {name: value for name in COUNT_FROM if (value := as_float(offsets.get(name))) is not None}
+        limit.reset_uids = [str(uid) for uid in data.get("reset_uids") or []]
         return limit

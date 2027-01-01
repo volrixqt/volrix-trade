@@ -81,9 +81,15 @@ class LegManager(
         self.latest: dict[tuple[str, str], str] = {}
         self.prices: dict[str, tuple[float, int]] = {}
         self.marks: dict[str, float] = {}
+        self.mark_over: dict[str, float] = {}
+        self.saved_marks: dict[str, float] = {}
+        self.open_marks: dict[str, tuple[float, int]] = {}
+        # Per contract: the price before the current one, when the current one first came, and since when it is known.
+        self.mark_firsts: dict[str, tuple[float | None, int, int]] = {}
+        self.shut_ms: dict[str, int] = {}
         self.closes_day: str | None = None
         self.day_closes: dict[str, tuple[float, bool]] = {}
-        self.close_waits: dict[str, int] = {}
+        self.close_waits: dict[str, tuple[int, float | None]] = {}
         self.limits: dict[int, AccountLimit] = {}
         self.closes: dict[str, tuple[float, int]] = {}
         self.quotes: dict[str, tuple[float | None, float | None, int]] = {}
@@ -107,6 +113,8 @@ class LegManager(
         self.tick_at: dict[str, int] = {}
         self.closed_at: dict[str, int] = {}
         self.calendar = Calendar()
+        self.calendar_ready = True
+        self.calendar_since_ms = self.clock()
         self.price_checked_ms = 0
         self.position_moved: dict[tuple[int, str], int] = {}
         self.position_reads: dict[tuple[int, str], int] = {}

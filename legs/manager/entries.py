@@ -46,7 +46,8 @@ class EntryMixin:
         missing = self._levels_base(leg, price, base)
         self._levels(leg)
         leg.state = AP if (leg.sl.get("isSL") or leg.target.get("isTarget")) else NP
-        leg.accounts = self._new_accounts(leg)
+        accounts = self._new_accounts(leg)
+        leg.accounts = [a for a in accounts if self._halted(a.account_id) is None] or accounts
         leg.counters["e"] += 1
         n = leg.counters["e"]
         delay_ms = self._delay_ms(leg, "entry")
@@ -396,7 +397,7 @@ class EntryMixin:
         if not isinstance(data, dict):
             raise LegError("The add request has no leg.")
         leg = self._build(data)
-        self._drop_halted(leg)
+        self._refuse_halted(leg)
         latest = self._latest(leg.strategy_id, leg.leg_id)
         if latest is not None and latest.state != DONE:
             state = "waiting" if latest.state == WT else "open"
@@ -458,7 +459,7 @@ class EntryMixin:
         if old.session_exit_at_ms and now >= old.session_exit_at_ms:
             raise LegError(f"The session is over for {old.label}, so it can't be re-entered.")
         leg = self._build(self._reentry_request(old, request.get("accounts")))
-        self._drop_halted(leg)
+        self._refuse_halted(leg)
         known = [other.stop_until_ms for other in self._strategy_legs(old.strategy_id)]
         known.append(self.stop_until.get(old.strategy_id))
         known = [value for value in known if value is not None]

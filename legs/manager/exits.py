@@ -76,6 +76,8 @@ class ExitMixin:
         now = self.clock()
         missing = self._exit_missing(leg, account)
         live = account.live_stops()
+        if missing + sum(o.pending for o in live) > 0 and self._limit_holds(leg, account, now):
+            return 0
         if live:
             need = missing + sum(o.pending for o in live)
             if need > 0:
@@ -116,15 +118,20 @@ class ExitMixin:
         return missing
 
     def _check_attention(self, leg: Leg) -> bool:
-        attention = leg.attention
-        raised = attention and not leg.attention_flag
-        leg.attention_flag = attention
-        if raised:
-            accounts = [
-                a
-                for a in leg.accounts
-                if a.exit_failed or a.stuck_cancels() or (leg.state == DONE and a.held and not a.busy)
-            ]
+        needing = leg.needing()
+        raised = bool(needing) and not leg.attention_flag
+        leg.attention_flag = bool(needing)
+        before = {key for key in leg.alerts if key.startswith("attn:")}
+        now = {leg.told(a) for a in needing}
+        leg.alerts.difference_update(before - now)
+        leg.alerts.update(now)
+        # A stopped account's failed exit has its own alert (see _limit_exit_failed).
+        accounts = [
+            a
+            for a in needing
+            if (raised or leg.told(a) not in before) and not (self._limit_tried(a) and not a.stuck_cancels())
+        ]
+        if accounts:
             exits = [a for a in accounts if not a.stuck_cancels()]
             parts = []
             if exits:
@@ -143,16 +150,17 @@ class ExitMixin:
                     )
             if exits:
                 parts.append("Exit or mark the account flat from Positions.")
-            leg.alerts.discard("attention")
+            key = f"attention:{'.'.join(sorted(leg.told(a) for a in accounts))}"
+            leg.alerts.discard(key)
             self._alert(
                 leg,
                 "critical",
-                "attention",
+                key,
                 f"{leg.strategy_name or 'Strategy'}: {leg.label} needs attention",
                 " ".join(parts),
                 accounts[0].account_id if len(accounts) == 1 else None,
             )
-        return raised
+        return raised or bool(accounts)
 
     def _exit(
         self,
@@ -163,6 +171,7 @@ class ExitMixin:
         price: float | None = None,
         kind: str = "exit",
         lead: str | None = None,
+        by_hand: bool = False,
     ) -> bool:
         if leg.state == DONE:
             return False
@@ -207,9 +216,14 @@ class ExitMixin:
         sent_lots = 0
         sent_accounts = 0
         for account in leg.accounts:
+            if account.exit_failed and not by_hand and self._limit_tried(account):
+                continue
+            if by_hand:
+                self._by_hand(account)
             account.exit_failed = False
             account.exit_tries = 0
-            sent = self._reconcile(leg, account, shared, delay_ms)
+            wait_ms = 0 if by_hand and self._halted(account.account_id) is not None else delay_ms
+            sent = self._reconcile(leg, account, shared, wait_ms)
             if sent:
                 sent_lots += sent
                 sent_accounts += 1
@@ -220,15 +234,18 @@ class ExitMixin:
         waiting = 0
         if not (chased or stopping):
             waiting = sum(1 for a in leg.accounts if a.held > 0 and self._stop_cancelling(a))
+        held = sum(1 for a in leg.accounts if a.held > 0 and a.limit_wait)
         if sent_lots:
             when = f" in {seconds(delay_ms)}" if delay_ms else ""
             parts.append(
                 f"exiting {plural(sent_lots, leg.unit)} in {plural(sent_accounts, 'accounts')}{when}"
             )
-        elif not (cancelling or working or chased or stopping or waiting) and not any(
+        elif not (cancelling or working or chased or stopping or waiting or held) and not any(
             a.pending_exit for a in leg.accounts
         ):
             parts.append("nothing was held to exit")
+        if held:
+            parts.append(f"the exit in {plural(held, 'accounts')} stopped by a limit goes out once it is safe to send")
         if working:
             parts.append(
                 f"the stop order is the exit in {plural(working, 'accounts')} and is chased if it isn't "
@@ -279,7 +296,7 @@ class ExitMixin:
         lead = "Manual exit" if reason == "manual" else f"Exit requested ({remark})"
         if reason != "manual":
             leg.ended = True
-        self._exit(leg, reason=reason, remark=remark, lead=lead)
+        self._exit(leg, reason=reason, remark=remark, lead=lead, by_hand=reason == "manual")
         return {"ok": True, "leg": leg}
 
     def _op_partial_exit(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -291,7 +308,11 @@ class ExitMixin:
         if lots >= leg.open_lots:
             reason = self._reason(request, "strategy")
             self._exit(
-                leg, reason=reason, remark=remark, lead=f"{remark}: all {plural(leg.open_lots, leg.unit)}"
+                leg,
+                reason=reason,
+                remark=remark,
+                lead=f"{remark}: all {plural(leg.open_lots, leg.unit)}",
+                by_hand=reason == "manual",
             )
             return {"ok": True, "leg": leg}
         price = self.last(leg.instrument)

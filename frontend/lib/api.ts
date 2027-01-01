@@ -183,6 +183,7 @@ export type AccountLimits = {
   watching: boolean;
   hit: LimitHit | null;
   closing: boolean;
+  not_closed: string[];
 };
 
 export type LeverageProduct = {

@@ -51,6 +51,7 @@ class LegOrder:
     hedge: tuple[str, ...] = ()
     hedge_after_ms: int | None = None
     adopted: bool = False
+    resend: bool = False
 
     @property
     def pending(self) -> int:

@@ -13,7 +13,7 @@ from ..models.account import LegAccount
 from ..models.leg import Leg
 from ..models.order import LegOrder
 from ..models.states import EXIT_SIDE, OPEN_STATES, STOP
-from ..models.values import iso_ms, plural
+from ..models.values import as_float, iso_ms, plural
 
 log = logging.getLogger("volrix.legs")
 
@@ -23,6 +23,7 @@ class RecoveryMixin:
         self, snapshots: list[dict[str, Any]], orders: dict[str, dict[str, Any]] | None = None
     ) -> int:
         restored = 0
+        self.calendar_since_ms = self.clock()
         for data in snapshots:
             try:
                 leg = Leg.from_snapshot(data)
@@ -36,6 +37,9 @@ class RecoveryMixin:
                     self.on_forget(leg.uid)
                 continue
             self.legs[leg.uid] = leg
+            mark = as_float(data.get("mark"))
+            if mark is not None and mark > 0:
+                self.saved_marks[leg.instrument] = mark
             self._track_latest(leg)
             self._reindex(leg)
             for account in leg.accounts:
@@ -69,6 +73,7 @@ class RecoveryMixin:
             if not order.final and not order.scheduled:
                 self._resend(leg, account, order)
         self._roll_closes(self.clock())
+        self._note_marks(self.clock())
         if self.limits:
             self._check_limits(self.clock())
         self._after()
@@ -77,8 +82,16 @@ class RecoveryMixin:
     def _resend(self, leg: Leg, account: LegAccount, order: LegOrder) -> None:
         if order.kind == "entry":
             order.stale = True
-            if not order.cancel and self._halted(account.account_id) is not None:
-                order.cancel = "kill"
+            if self._halted(account.account_id) is not None:
+                # The cancel goes first, so an engine that never got this entry refuses it instead of sending it.
+                order.cancel = order.cancel or "kill"
+                self._send_cancel(account, order)
+                self._dispatch(leg, account, order)
+                return
+        if order.kind == "exit" and not order.cancel and self._limit_holds(leg, account, self.clock()):
+            # It may be live at the broker, so it stays as sent; the same order is offered again once it may go out.
+            order.resend = True
+            return
         if order.kind == STOP and not order.cancel and leg.state in OPEN_STATES:
             target = self._stop_target(leg, account)
             if target is not None:
