@@ -114,7 +114,7 @@ async def _caddy(domain: str | None) -> dict[str, Any]:
         return {
             "ok": False,
             "error": (
-                "Caddy isn't running, so the domain can't be served. On the server, run scripts/install.sh "
+                "Caddy isn't running, so the domain can't be served. On the server, run the install command "
                 "again and choose to open the app publicly."
             ),
         }

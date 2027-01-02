@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.5](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.5) - 2027-01-03
+
+### Updating
+
+Update outside trading hours, because Volrix restarts. There is no database migration since v0.1.4.
+
+- **From v0.1.2 or later:** there is nothing else to do.
+- **From v0.1.1:** first read **Updating from v0.1.1** in the
+  [v0.1.2 notes](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.2). Those steps still apply.
+  **Strategies that use a fixed `qty` on MCX can send a different order size**: `qty=100` on GOLDM is now 10 lots, where it
+  used to be 1.
+
+### Fixed
+
+- The one-command install now asks where Volrix Trade should answer: only on this computer, or publicly at your own
+  domain with HTTPS. Before, it always used localhost without asking, and only a source install could serve a domain.
+  To add a domain to an existing install, run the install command again outside trading hours, choose 1 and enter it.
+  Updates keep it. For a setup without questions, use
+  `curl -fsSL https://volrix.trade/install.sh | VOLRIX_DOMAIN=trade.example.com sh`.
+
 ## [0.1.4](https://github.com/volrixqt/volrix-trade/releases/tag/v0.1.4) - 2027-01-02
 
 ### Updating
