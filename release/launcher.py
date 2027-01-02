@@ -1,11 +1,13 @@
 import argparse
 import base64
 import contextlib
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -32,6 +34,9 @@ MAX_SIZE = 512 * 1024
 MODES = {"manual", "download"}
 GENERATION = r"v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{10}"
 IMAGES = "ghcr.io/volrixqt/volrix-trade-"
+LOCAL_URL = "http://localhost:8080"
+# Compose settings for a workspace that answers publicly. The file is there only while it does.
+PUBLIC = "public.json"
 
 
 def version(tag):
@@ -140,13 +145,18 @@ def docker(*args, timeout=1200, capture=False):
         timeout=timeout,
         env=env,
         cwd=ROOT,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE if capture else None,
         text=True,
     ).stdout
 
 
 def compose(folder, *args, **kwargs):
-    return docker("compose", "-p", PROJECT, "-f", str(folder / "compose.json"), *args, **kwargs)
+    public = ROOT / PUBLIC
+    files = ["-f", str(folder / "compose.json")]
+    if public.exists():
+        files += ["-f", str(public), "--profile", "public"]
+    return docker("compose", "-p", PROJECT, *files, *args, **kwargs)
 
 
 def prepare(data):
@@ -446,6 +456,162 @@ def install():
     start(folder)
 
 
+def ask(question):
+    """The answer, or None without a terminal. Under `curl | sh`, standard input is the script itself."""
+    if os.name == "nt":
+        return input(question).strip() if sys.stdin and sys.stdin.isatty() else None
+    try:
+        with open("/dev/tty") as keyboard, open("/dev/tty", "w") as screen:
+            print(question, end="", file=screen, flush=True)
+            return keyboard.readline().strip()
+    except OSError:
+        return None
+
+
+def public_ip():
+    try:
+        with urllib.request.urlopen("https://api.ipify.org", timeout=5) as r:
+            return str(ipaddress.IPv4Address(r.read(64).decode().strip()))
+    except (OSError, ValueError):
+        return ""
+
+
+def caddy_running():
+    labels = (f"project={PROJECT}", "service=caddy")
+    filters = [part for label in labels for part in ("--filter", "label=com.docker.compose." + label)]
+    return bool(docker("ps", "-q", *filters, capture=True).strip())
+
+
+def busy_ports():
+    busy = []
+    for port in (80, 443):
+        with socket.socket() as probe:
+            probe.settimeout(1)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                busy.append(str(port))
+    return busy
+
+
+def choose():
+    """Where the workspace should answer, as (access, domain). None leaves it as it is."""
+    access, domain = (os.environ.get(name, "").strip() for name in ("VOLRIX_ACCESS", "VOLRIX_DOMAIN"))
+    if access not in ("", "local", "public"):
+        raise SystemExit("Choose VOLRIX_ACCESS=local or VOLRIX_ACCESS=public.")
+    if domain and access == "local":
+        raise SystemExit("Unset VOLRIX_DOMAIN for local access.")
+    serving = caddy_running()
+    public = serving or (ROOT / PUBLIC).exists()
+    if domain:
+        access = "public"
+    while not access:
+        answer = ask(
+            "\nWhere should Volrix Trade answer?\n"
+            "  1) Publicly, at your own domain with HTTPS or at this server's address\n"
+            f"  2) Only on this computer, at {LOCAL_URL}\n"
+            f"Choose 1 or 2 [{'1, as it is now' if public else '2'}]: "
+        )
+        if not answer:
+            return None
+        access = {"1": "public", "2": "local"}.get(answer, "")
+    if access == "local":
+        return ("local", "") if public else None
+    if not serving and (busy := busy_ports()):
+        print(
+            f"Another program on this computer already uses port {' and '.join(busy)}, so Volrix Trade can't "
+            "answer publicly. Stop that program, then run the install command again.",
+            file=sys.stderr,
+        )
+        return None
+    if not domain:
+        domain = ask(
+            f"\nYour domain or subdomain, for HTTPS. First point its A record at {public_ip() or 'this server'}\n"
+            "and open ports 80 and 443 in the server's firewall. Leave it empty to keep the domain you already\n"
+            "linked, or to add one later in Settings > Domain.\n"
+            "Domain (for example trade.example.com): "
+        )
+    return "public", domain or ""
+
+
+def place(folder, *args):
+    """Saves the address in the workspace. Returns its DOMAIN, and a SETUP_CODE while it has no owner."""
+    output = compose(
+        folder, "run", "--rm", "--no-deps", "-T", "backend",
+        "python", "-m", "backend.services.domain.install", *args, capture=True,
+    )  # fmt: skip
+    return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+
+
+def restart(folder):
+    """The backend reads its address when it starts."""
+    compose(folder, "stop", "--timeout", "60", "backend", timeout=240)
+    start(folder)
+
+
+def make_local(folder):
+    compose(folder, "--profile", "public", "rm", "-sf", "caddy")
+    place(folder, "--local")
+    (ROOT / PUBLIC).unlink(missing_ok=True)
+    restart(folder)
+
+
+def make_public(folder, domain):
+    path = ROOT / PUBLIC
+    before = read(path) if path.exists() else None
+    compose(folder, "--profile", "public", "pull", "caddy")
+    found = None
+    while domain and found is None:
+        try:
+            found = place(folder, f"--domain={domain}")
+        except subprocess.CalledProcessError as error:
+            # It has printed what is wrong with the domain.
+            if error.returncode != 2:
+                raise
+            domain = ask("Enter another domain, or leave it empty to add one later in Settings > Domain: ")
+            if domain is None:
+                raise SystemExit("Check VOLRIX_DOMAIN.") from None
+    if found is None:
+        found = place(folder, "--public")
+    ip = public_ip()
+    if ip or before is None:
+        environment = {"PUBLIC_URL": f"http://{ip}"} if ip else {}
+        write(path, {"services": {"backend": {"environment": environment}}})
+    try:
+        restart(folder)
+    except Exception:
+        if before is None:
+            make_local(folder)
+        else:
+            write(path, before)
+            start(folder)
+        raise
+    address = f"http://{ip or '<the public IP of this server>'}"
+    if linked := found.get("DOMAIN"):
+        print(f"\nVolrix Trade is ready at https://{linked} once its DNS points at this server.")
+        print("The first visit can take a few seconds, while it gets the certificate.")
+        address = f"https://{linked}"
+    else:
+        print(f"\nVolrix Trade is ready at {address}. Sign-ins there travel unencrypted.")
+        print("For HTTPS, link your own domain in Settings > Domain.")
+    if code := found.get("SETUP_CODE"):
+        print(f"Create the owner account with this setup code: {code}")
+    print(f"Broker redirect URL to register in each broker's API app: {address}/connect/<broker>")
+
+
+def take_over():
+    """Stops the running manager between two jobs, so that only one changes the workspace."""
+    print("Pausing the update checks…", flush=True)
+    pause = ROOT / "pause"
+    write(pause, True)
+    try:
+        for _ in range(60):
+            if handle := lock():
+                return handle
+            time.sleep(1)
+    finally:
+        pause.unlink(missing_ok=True)
+    raise SystemExit("The manager is busy, probably with an update. Try again in a few minutes.")
+
+
 def resume():
     if not (ROOT / "current").is_file() or (ROOT / "transaction").exists():
         return False
@@ -495,6 +661,9 @@ def run():
         path = ROOT / name
         path.mkdir(exist_ok=True)
         path.chmod(mode)
+    choice = None
+    if args.command == "install" and not (ROOT / "transaction").exists():
+        choice = choose()
     handle = lock()
     if args.command == "pause":
         if handle is not None:
@@ -506,12 +675,15 @@ def run():
     if handle is None:
         if args.command == "resume":
             return
-        if args.command == "install":
-            print("The Volrix manager is running. Open http://localhost:8080")
+        if args.command != "install":
+            raise SystemExit("Another manager is active. Stop the manager first.")
+        if choice is None:
+            print(f"The Volrix manager is running. Open {LOCAL_URL}")
             if not args.headless:
-                webbrowser.open("http://localhost:8080")
+                webbrowser.open(LOCAL_URL)
             return
-        raise SystemExit("Another manager is active. Stop the manager first.")
+        handle = take_over()
+    problem = None
     with handle:
         if docker("info", "--format", "{{.OSType}}", capture=True).strip() != "linux":
             raise SystemExit("Switch Docker to Linux containers.")
@@ -558,6 +730,13 @@ def run():
             return
         elif args.command == "install":
             install()
+            try:
+                if choice and choice[0] == "public":
+                    make_public(generation("current"), choice[1])
+                elif choice:
+                    make_local(generation("current"))
+            except (Exception, SystemExit) as error:
+                problem = error
     argv = [sys.executable]
     if PORTABLE:
         argv.extend(["-I", str(Path(sys.argv[0]).resolve())])
@@ -574,16 +753,24 @@ def run():
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
         )
-    print(
-        "Volrix Trade is ready at http://localhost:8080. Reopen the installer after a reboot to resume updates."
-    )
+    if problem:
+        raise SystemExit(
+            f"Volrix Trade is running at {LOCAL_URL}, but its public address could not be changed: {problem} "
+            "Run the install command again to retry."
+        )
+    print(f"On this computer, Volrix Trade is ready at {LOCAL_URL}.")
+    print("Run the install command again to change where it answers, or after a reboot to resume updates.")
+    if args.headless and not (ROOT / PUBLIC).exists():
+        print("From another computer, connect first with: ssh -L 8080:localhost:8080 <user>@<this server>")
     if not args.headless:
-        webbrowser.open("http://localhost:8080")
+        webbrowser.open(LOCAL_URL)
 
 
 if __name__ == "__main__":
     try:
         run()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (Exception, SystemExit) as exc:
         if isinstance(exc, SystemExit) and exc.code in (0, None):
             raise

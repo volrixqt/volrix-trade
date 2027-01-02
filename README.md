@@ -48,7 +48,7 @@ cd volrix-trade
 VOLRIX_REF=latest ./scripts/install.sh
 ```
 
-Either way, open **[localhost:8080](http://localhost:8080)** and create your account. The installer asks whether the app should be reachable only on this machine (the default) or publicly with HTTPS; see [more install options](#more-install-options).
+Either way, the installer asks whether the app should answer only on this machine (the default) or publicly, at your own domain with HTTPS. Then open the address it prints and create your account. Without a terminal it can't ask, so set the domain in the command: `curl -fsSL https://volrix.trade/install.sh | VOLRIX_DOMAIN=trade.example.com sh`. Run the installer again any time to change this; see [more install options](#more-install-options).
 
 ## What you can do
 
@@ -147,6 +147,11 @@ On a public install, the terminal prints a **one-time setup code** for creating 
 | --- | --- |
 | `VOLRIX_ACCESS` | `local` (this machine only) or `public` (Caddy on ports 80 and 443). |
 | `VOLRIX_DOMAIN` | Link a domain and serve it over HTTPS. |
+
+The one-command install reads these two. The rest are for a source install.
+
+| Variable | Effect |
+| --- | --- |
 | `VOLRIX_REF` | Install a release (`v1.2.3`), the newest release (`latest`) or a commit. Needs a Git checkout. |
 | `VOLRIX_UPDATER` | `on` or `off`: [one-click updates](docs/security.md#one-click-updates-for-a-source-install) from the app. Off unless you turn it on. |
 | `VOLRIX_BUILD` | `1` builds the images on your machine instead of downloading them. |

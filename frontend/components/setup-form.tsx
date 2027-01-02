@@ -75,7 +75,7 @@ export function SetupForm() {
           autoCapitalize="characters"
           spellCheck={false}
           placeholder="XXXX-XXXX-XXXX"
-          hint="The installer printed it. Lost it? Run scripts/install.sh again on the server for a new one."
+          hint="The installer printed it. Lost it? Run the install command again on the server for a new one."
           value={code}
           onChange={(event) => setCode(event.target.value)}
           error={errors.setup_code}

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import subprocess
 from datetime import datetime
 from unittest.mock import AsyncMock
 
@@ -139,6 +140,125 @@ def test_only_the_previous_version_is_kept(tmp_path, monkeypatch, interrupted):
     else:
         assert sorted(removed) == sorted([*mine[:4], app + names[0], app + names[1]])
         assert left == set(names[2:])
+
+
+@pytest.fixture
+def managed(tmp_path, monkeypatch):
+    """A managed workspace with a Docker that only records what it is asked. `fail` raises on a command."""
+    name = "v0.1.5-0123456789"
+    (tmp_path / name).mkdir()
+    (tmp_path / "current").write_text(json.dumps(name))
+    state = {"calls": [], "answers": [], "caddy": False, "fail": None, "busy": []}
+
+    def docker(*args, **_):
+        line = " ".join(args).replace(str(tmp_path) + "/", "")
+        state["calls"].append(line)
+        if state["fail"] and state["fail"] in line:
+            raise subprocess.CalledProcessError(2 if "--domain=" in line else 1, "docker")
+        if args[0] == "ps":
+            return "abc" if state["caddy"] else ""
+        if "--domain=trade.example.com" in line:
+            return "DOMAIN=trade.example.com\nSETUP_CODE=SYNTHETIC\n"
+        return ""
+
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    monkeypatch.setattr(launcher, "docker", docker)
+    monkeypatch.setattr(launcher, "public_ip", lambda: "192.0.2.1")
+    monkeypatch.setattr(launcher, "busy_ports", lambda: state["busy"])
+    monkeypatch.setattr(launcher, "ask", lambda _: state["answers"].pop(0) if state["answers"] else None)
+    for key in ("VOLRIX_ACCESS", "VOLRIX_DOMAIN"):
+        monkeypatch.delenv(key, raising=False)
+    state.update(root=tmp_path, folder=tmp_path / name)
+    return state
+
+
+@pytest.mark.parametrize(
+    "answers, env, caddy, expected",
+    [
+        ([], {}, False, None),  # Without a terminal, nothing changes.
+        ([""], {}, False, None),
+        (["2"], {}, False, None),
+        (["1", "trade.example.com"], {}, False, ("public", "trade.example.com")),
+        (["x", "1", ""], {}, False, ("public", "")),
+        ([""], {}, True, None),
+        (["2"], {}, True, ("local", "")),
+        ([], {"VOLRIX_DOMAIN": "trade.example.com"}, False, ("public", "trade.example.com")),
+        ([], {"VOLRIX_ACCESS": "public"}, False, ("public", "")),
+        ([], {"VOLRIX_ACCESS": "local"}, True, ("local", "")),
+    ],
+)
+def test_managed_choice(managed, monkeypatch, answers, env, caddy, expected):
+    managed.update(answers=answers, caddy=caddy)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert launcher.choose() == expected
+
+
+def test_managed_choice_refuses_conflicts_and_busy_ports(managed, monkeypatch):
+    managed["busy"] = ["80"]
+    monkeypatch.setenv("VOLRIX_ACCESS", "public")
+    assert launcher.choose() is None
+    monkeypatch.setenv("VOLRIX_ACCESS", "local")
+    monkeypatch.setenv("VOLRIX_DOMAIN", "trade.example.com")
+    with pytest.raises(SystemExit):
+        launcher.choose()
+
+
+def test_managed_public_then_local(managed, capsys):
+    launcher.make_public(managed["folder"], "trade.example.com")
+    shown = capsys.readouterr().out
+    assert "https://trade.example.com" in shown and "SYNTHETIC" in shown
+    saved = json.loads((managed["root"] / launcher.PUBLIC).read_text())
+    assert saved["services"]["backend"]["environment"] == {"PUBLIC_URL": "http://192.0.2.1"}
+    calls = managed["calls"]
+    # The setup code is saved before Caddy opens the app to anyone.
+    place = next(i for i, call in enumerate(calls) if "--domain=" in call)
+    up = next(i for i, call in enumerate(calls) if " up -d" in call)
+    assert place < up and "-f public.json --profile public up -d" in calls[up]
+
+    calls.clear()
+    launcher.compose(managed["folder"], "pull")  # An update keeps Caddy.
+    assert "--profile public pull" in calls[0]
+
+    calls.clear()
+    launcher.make_local(managed["folder"])
+    assert "rm -sf caddy" in calls[0] and "install --local" in calls[1]
+    assert not (managed["root"] / launcher.PUBLIC).exists()
+    assert "--profile" not in next(call for call in calls if " up -d" in call)
+
+
+def test_managed_public_failures(managed):
+    path = managed["root"] / launcher.PUBLIC
+    managed["fail"] = "pull caddy"
+    with pytest.raises(subprocess.CalledProcessError):
+        launcher.make_public(managed["folder"], "")
+    assert not path.exists() and not any("install --" in call for call in managed["calls"])
+
+    managed["fail"] = "--domain=bad"
+    with pytest.raises(SystemExit):
+        launcher.make_public(managed["folder"], "bad")
+    assert not path.exists()
+    managed["answers"] = ["trade.example.com"]
+    launcher.make_public(managed["folder"], "bad")
+    assert path.exists()
+
+    path.unlink()
+    managed["calls"].clear()
+    managed["fail"] = "--profile public up -d"
+    with pytest.raises(subprocess.CalledProcessError):
+        launcher.make_public(managed["folder"], "")
+    assert not path.exists() and any("install --local" in call for call in managed["calls"])
+
+
+def test_take_over(managed, monkeypatch):
+    monkeypatch.setattr(launcher.time, "sleep", lambda _: None)
+    handles = iter([None, None, "handle"])
+    monkeypatch.setattr(launcher, "lock", lambda: next(handles))
+    assert launcher.take_over() == "handle" and not (managed["root"] / "pause").exists()
+    monkeypatch.setattr(launcher, "lock", lambda: None)
+    with pytest.raises(SystemExit):
+        launcher.take_over()
+    assert not (managed["root"] / "pause").exists()
 
 
 def test_release_notes():
